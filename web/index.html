@@ -32,9 +32,12 @@
 
     <main class="main">
       <header class="topbar">
-        <div class="topbar-title">
-          <h1 id="page-title">应用中心</h1>
-          <p id="page-desc">不用懂 Docker，一键部署常用应用</p>
+        <div class="topbar-left">
+          <button class="icon-btn hamburger" id="menu-btn" title="菜单" aria-label="打开菜单">☰</button>
+          <div class="topbar-title">
+            <h1 id="page-title">应用中心</h1>
+            <p id="page-desc">不用懂 Docker，一键部署常用应用</p>
+          </div>
         </div>
         <div class="topbar-right">
           <span class="pill" id="auth-pill">本地运行</span>
@@ -47,6 +50,8 @@
       </footer>
     </main>
   </div>
+  <nav class="tabbar" id="tabbar" aria-label="底部导航"></nav>
+  <div id="scrim" class="scrim"></div>
   <div id="toasts" class="toasts"></div>
   <script type="module" src="./app.js"></script>
 </body>

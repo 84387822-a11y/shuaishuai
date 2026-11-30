@@ -7,3 +7,4 @@ dist/stage/
 var/
 .env
 *.baiduyun.uploading.cfg
+_revert/

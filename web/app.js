@@ -21,7 +21,17 @@ const ICONS = {
   security: '<path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z"/><path d="m9 12 2 2 4-4"/>',
   storage: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
   filemgr: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  more: '<path d="M4 7h16M4 12h16M4 17h16"/>',
 };
+
+/** 手机端底部 Tab：首页(仪表盘) / 体检 / 清理 / 应用 / 更多 */
+const TABS = [
+  { id: 'monitor', label: '首页', icon: 'monitor' },
+  { id: 'checkup', label: '体检', icon: 'checkup' },
+  { id: 'cleanup', label: '清理', icon: 'cleanup' },
+  { id: 'apps', label: '应用', icon: 'apps' },
+  { id: 'more', label: '更多', icon: 'more' },
+];
 
 const MODULES = [
   { id: 'checkup', name: '一键体检', desc: '磁盘、内存、负载、SMART 与 Docker 一次查完', tag: '新', group: '运维' },
@@ -77,6 +87,37 @@ function renderNav(activeId) {
   );
 }
 
+function renderTabs(activeId) {
+  const bar = document.getElementById('tabbar');
+  if (!bar) return;
+  const topLevel = new Set(TABS.filter((t) => t.id !== 'more').map((t) => t.id));
+  const moreActive = !topLevel.has(activeId);
+
+  bar.replaceChildren(...TABS.map((t) => {
+    const active = t.id === 'more' ? moreActive : t.id === activeId;
+    const props = {
+      class: 'tab-item' + (active ? ' active' : ''),
+      ...(t.id === 'more' ? { type: 'button' } : { href: `#/${t.id}` }),
+    };
+    const node = el(t.id === 'more' ? 'button' : 'a', props,
+      el('span', {
+        class: 'tab-icon',
+        html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[t.icon]}</svg>`,
+      }),
+      el('span', { class: 'tab-label', text: t.label }));
+
+    if (t.id === 'more') {
+      node.addEventListener('click', () => {
+        const sb = document.getElementById('sidebar');
+        const sc = document.getElementById('scrim');
+        if (sb) sb.classList.add('open');
+        if (sc) sc.classList.add('show');
+      });
+    }
+    return node;
+  }));
+}
+
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
   localStorage.setItem('ss-theme', theme);
@@ -104,8 +145,11 @@ async function bootSystem() {
 }
 
 async function route() {
-  const id = (location.hash.replace(/^#\/?/, '') || localStorage.getItem('ss-home') || 'apps').split('?')[0];
-  const mod = MODULES.find((m) => m.id === id) || MODULES[0];  renderNav(mod.id);
+  // 手机端默认进「首页」仪表盘；桌面端仍默认应用中心；用户设置过默认首页则优先
+  const mobile = window.matchMedia('(max-width: 900px)').matches;
+  const fallback = mobile ? 'monitor' : 'apps';
+  const id = (location.hash.replace(/^#\/?/, '') || localStorage.getItem('ss-home') || fallback).split('?')[0];
+  const mod = MODULES.find((m) => m.id === id) || MODULES[0];  renderNav(mod.id);  renderTabs(mod.id);
   pageTitle.textContent = mod.name;
   pageDesc.textContent = mod.desc;
   document.title = `${mod.name} · NAS助手`;
@@ -135,7 +179,25 @@ document.getElementById('theme-btn').addEventListener('click', () => {
   setTheme(next);
 });
 
-window.addEventListener('hashchange', route);
+// 移动端：汉堡菜单抽屉（侧边栏 off-canvas），点击遮罩或切换路由时收起
+const sidebar = document.getElementById('sidebar');
+function closeDrawer() {
+  if (sidebar) sidebar.classList.remove('open');
+  const scrim = document.getElementById('scrim');
+  if (scrim) scrim.classList.remove('show');
+}
+const menuBtn = document.getElementById('menu-btn');
+if (menuBtn) {
+  menuBtn.addEventListener('click', () => {
+    const open = sidebar.classList.toggle('open');
+    const scrim = document.getElementById('scrim');
+    if (scrim) scrim.classList.toggle('show', open);
+  });
+}
+const scrimEl = document.getElementById('scrim');
+if (scrimEl) scrimEl.addEventListener('click', closeDrawer);
+
+window.addEventListener('hashchange', () => { closeDrawer(); route(); });
 
 // 使用偏好：紧凑模式 + 二次确认开关
 document.documentElement.dataset.density = localStorage.getItem('ss-density') === 'compact' ? 'compact' : '';

@@ -22,15 +22,74 @@ const APPS_DIR = path.join(DATA_DIR, 'apps');
 const CACHE_FILE = path.join(DATA_DIR, 'releases-cache.json');
 const CACHE_TTL = 6 * 60 * 60 * 1000;
 
-// 拉不到 Docker Hub 时按顺序尝试的镜像加速源（前面快、后面兜底）
-const MIRRORS = [
-  'docker.m.daocloud.io',
+// 拉不到官方源时按顺序尝试的国内镜像（前面快、后面兜底）
+// Docker Hub 镜像站只能代理 docker.io 的镜像，ghcr.io 必须用 ghcr 专用镜像。
+const DOCKERHUB_MIRRORS = [
   'docker.1ms.run',
-  'dockerproxy.net',
-  'hub.rat.dev',
+  'docker.m.daocloud.io',
   'docker.m.daocloud.net',
+  'dockerproxy.net',
 ];
-const PULL_TIMEOUT = 45000;
+const GHCR_MIRRORS = [
+  'ghcr.nju.edu.cn',
+  'ghcr.m.daocloud.io',
+];
+const PULL_TIMEOUT = 60000;
+
+/** 拆出镜像的仓库与路径，判断该用哪套镜像源。 */
+function splitImage(image) {
+  const name = String(image || '').split('@')[0];
+  const parts = name.split('/');
+  // 只有「带斜杠」且第一段含 . / : / localhost 时才是指定仓库；
+  // 否则 nginx:latest 这类会把 tag 的冒号误当成端口。
+  const hasRegistry = parts.length > 1
+    && (parts[0].includes('.') || parts[0].includes(':') || parts[0] === 'localhost');
+  if (!hasRegistry) {
+    const path = name.includes('/') ? name : 'library/' + name; // 官方库镜像补 library/
+    return { registry: 'docker.io', path, hub: true, ghcr: false };
+  }
+  const rest = name.slice(parts[0].length + 1);
+  return {
+    registry: parts[0],
+    path: rest,
+    hub: parts[0] === 'docker.io' || parts[0] === 'index.docker.io',
+    ghcr: parts[0] === 'ghcr.io',
+  };
+}
+
+/**
+ * 生成拉取候选：官方优先，然后按仓库类型追加国内镜像。
+ * 已经是国内镜像地址（如 ghcr.nju.edu.cn/xxx）的不再加前缀，避免拼错。
+ */
+/** 如果配的是国内镜像地址，失败时回退到它的上游官方仓库。 */
+const MIRROR_UPSTREAM = {
+  'docker.1ms.run': 'docker.io',
+  'docker.m.daocloud.io': 'docker.io',
+  'docker.m.daocloud.net': 'docker.io',
+  'dockerproxy.net': 'docker.io',
+  'ghcr.nju.edu.cn': 'ghcr.io',
+  'ghcr.m.daocloud.io': 'ghcr.io',
+};
+
+function pullCandidates(image) {
+  const info = splitImage(image);
+  const list = [{ ref: image, host: '官方', mirror: null }];
+  if (info.hub) {
+    for (const m of DOCKERHUB_MIRRORS) list.push({ ref: `${m}/${info.path}`, host: m, mirror: m });
+  } else if (info.ghcr) {
+    for (const m of GHCR_MIRRORS) list.push({ ref: `${m}/${info.path}`, host: m, mirror: m });
+  } else {
+    // 已经写死成国内镜像的条目：回退上游官方源
+    const upstream = MIRROR_UPSTREAM[info.registry];
+    if (upstream) {
+      const ref = upstream === 'docker.io'
+        ? (info.path.includes('/') ? info.path : 'library/' + info.path)
+        : `${upstream}/${info.path}`;
+      list.push({ ref, host: '上游 ' + upstream, mirror: null });
+    }
+  }
+  return list;
+}
 
 /* ------------------------------------------------------------------ */
 /* 应用目录                                                            */
@@ -636,33 +695,28 @@ function resolveParams(app, body) {
  */
 async function resolveImage(bin, app) {
   const base = app.image;
-  const attempts = [
-    { ref: base, host: '官方', mirror: null },
-    ...MIRRORS.map((m) => ({ ref: m + '/' + base, host: m, mirror: m })),
-  ];
   const log = [];
 
-  for (const attempt of attempts) {
+  // 0) 本地已经有这个镜像就直接用：断网也能部署，省掉无谓的超时等待
+  const local = await run(bin, ['image', 'inspect', base], { timeout: 15000 });
+  if (local.code === 0) {
+    log.push(`✓ 本地已有镜像：${base}`);
+    return { image: base, host: '本地', mirror: null, attempts: log };
+  }
+
+  // 1) 官方 → 国内镜像（按仓库类型选对应镜像站）
+  for (const attempt of pullCandidates(base)) {
     const res = await run(bin, ['pull', attempt.ref], { timeout: PULL_TIMEOUT });
     const ok = res.code === 0;
     const detail = (res.stderr || res.stdout || '').trim().split('\n').slice(-2).join(' ').slice(0, 160);
     log.push(`${ok ? '✓' : '✗'} ${attempt.host}: ${ok ? '成功' : detail}, ${res.code}`);
     if (ok) {
-      return {
-        image: attempt.ref,
-        host: attempt.host,
-        mirror: attempt.mirror,
-        attempts: log,
-      };
+      return { image: attempt.ref, host: attempt.host, mirror: attempt.mirror, attempts: log };
     }
   }
 
-  return {
-    image: base,
-    host: '无法拉取',
-    mirror: null,
-    attempts: log,
-  };
+  // 2) 全部失败：仍返回官方引用，让 compose up 用本地缓存再试一次
+  return { image: base, host: '无法拉取', mirror: null, attempts: log };
 }
 
 async function catalog() {
@@ -873,3 +927,6 @@ module.exports = [
   ['POST', '/api/apps/action', action],
   ['POST', '/api/apps/suggest-port', suggestPort],
 ];
+
+// 供测试：镜像候选生成（不影响运行时）
+module.exports.pullCandidates = pullCandidates;

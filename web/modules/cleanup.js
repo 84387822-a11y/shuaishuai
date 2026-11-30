@@ -25,10 +25,12 @@ export async function render(root) {
 
   const scanBtn = button('重新扫描', () => action(scanBtn, scan), { variant: 'ghost' });
   const runBtn = button('清理选中', () => action(runBtn, runClean), { variant: 'primary' });
+  // 选中数量/大小单独显示，避免长文本把按钮撑破
+  const pickedHint = el('span', { class: 'hint clean-picked', text: '' });
 
   root.append(
-    card('系统清理', '只清理安全项：Docker 悬空镜像 / 构建缓存 / 已停止容器、7 天前的系统日志与临时文件',
-      el('div', { class: 'set-row' }, scanBtn, runBtn,
+    card('系统清理', '只清理安全项：Docker 悬空镜像 / 构建缓存 / 已停止容器 / 悬空网络 / 悬空数据卷 / 容器日志截断，7 天前的系统日志与临时文件',
+      el('div', { class: 'set-row' }, scanBtn, runBtn, pickedHint,
         el('span', { class: 'hint', text: '点卡片即可勾选；标「需确认」的默认不勾选，执行前会再确认一次。' }))),
     summary,
     cardsBox,
@@ -52,8 +54,7 @@ export async function render(root) {
   function paintSummary() {
     const count = selected.size;
     const size = pickedSize();
-    const label = runBtn.querySelector('span');
-    if (label) label.textContent = count ? `清理选中 ${count} 项 · ${fmtSize(size)}` : '清理选中';
+    pickedHint.textContent = count ? `已选 ${count} 项 · ${fmtSize(size)}` : '还没有勾选';
 
     summary.replaceChildren(
       card('可清理', `${targets.length} 项`,
@@ -78,7 +79,7 @@ export async function render(root) {
         box,
         t.safe ? badge('安全', 'ok') : badge('需确认', 'warn')),
       el('div', { class: 'clean-card-title', text: t.title }),
-      el('div', { class: 'clean-card-size', text: fmtSize(t.size) }),
+      el('div', { class: 'clean-card-size', text: t.size ? fmtSize(t.size) : `${t.count || 1} 个` }),
       el('div', { class: 'clean-card-meta', text: `${t.count || 1} 项` }));
 
     box.addEventListener('change', () => {
@@ -117,29 +118,116 @@ export async function render(root) {
     }
   }
 
+  /** 每个可清理项的自定义确认弹窗（不用原生 alert）。 */
+  function openConfirmModal(ids) {
+    const items = targets.filter((t) => ids.has(t.id));
+    if (!items.length) { toast('没有可确认的清理项', 'warn'); return; }
+    // 弹窗内独立维护「本次真正要清」的选择，默认沿用工卡片的勾选
+    const keep = new Set(ids);
+
+    document.body.classList.add('modal-open');
+    const overlay = el('div', { class: 'modal-overlay' });
+
+    const sumEl = el('span', { class: 'clean-confirm-sum' });
+    const refreshSum = () => {
+      const n = items.filter((t) => keep.has(t.id)).length;
+      const sz = items.filter((t) => keep.has(t.id)).reduce((s, t) => s + (t.size || 0), 0);
+      sumEl.textContent = `将清理 ${n} 项 · 预计释放约 ${fmtSize(sz)}`;
+    };
+
+    const list = el('div', { class: 'clean-confirm-list' }, ...items.map((t) => {
+      const row = (() => {
+        const box = el('input', { type: 'checkbox', class: 'checkbox', checked: keep.has(t.id) });
+        const r = el('label', { class: 'clean-confirm-row' + (box.checked ? ' is-on' : '') },
+          box,
+          el('div', { class: 'clean-confirm-main' },
+            el('span', { class: 'clean-confirm-title', text: t.title }),
+            el('span', { class: 'clean-confirm-desc', text: t.hint || '' })),
+          el('div', { class: 'clean-confirm-side' },
+            t.safe ? badge('安全', 'ok') : badge('需确认', 'warn'),
+            el('b', { text: t.size ? fmtSize(t.size) : `${t.count || 1} 个` })));
+        box.addEventListener('change', () => {
+          if (box.checked) keep.add(t.id); else keep.delete(t.id);
+          r.classList.toggle('is-on', box.checked);
+          refreshSum();
+        });
+        return r;
+      })();
+      return row;
+    }));
+    refreshSum();
+
+    const modal = el('section', { class: 'modal clean-confirm' },
+      el('div', { class: 'modal-head' },
+        el('div', { class: 'app-title' },
+          el('h3', { text: '确认清理项目' }),
+          el('span', { class: 'app-cat', text: '取消勾选可跳过该项；被勾选项目会执行清理。' })),
+        el('button', { class: 'icon-btn', text: '✕', title: '关闭', onclick: close })),
+      el('div', { class: 'modal-body' },
+        sumEl,
+        list),
+      el('div', { class: 'modal-foot' },
+        el('span', { style: { flex: '1' } }),
+        button('取消', close, { variant: 'ghost' }),
+        button('确认清理', () => runConfirmed(keep), { variant: 'primary' })));
+
+    overlay.appendChild(modal);
+    document.body.appendChild(overlay);
+
+    function close() {
+      document.body.classList.remove('modal-open');
+      overlay.remove();
+    }
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+    return { close, overlay };
+  }
+
+  async function runConfirmed(ids) {
+    if (!ids.size) { toast('请至少勾选一个清理项', 'warn'); return; }
+    const estimated = targets.filter((t) => ids.has(t.id)).reduce((s, t) => s + (t.size || 0), 0);
+    const confirmBtns = document.querySelectorAll('.clean-confirm .btn-primary');
+    confirmBtns.forEach((b) => { b.disabled = true; b.textContent = '清理中…'; });
+
+    resultBox.replaceChildren(spinner('正在清理…'));
+    try {
+      const r = await api('/api/cleanup/run', { ids: [...ids] });
+      const okCount = (r.results || []).filter((x) => x.ok).length;
+      const failed = (r.results || []).filter((x) => !x.ok);
+      const freed = Number(r.freed_bytes) || 0;
+      const showSize = freed > 0 ? freed : estimated;
+      resultBox.replaceChildren(
+        note(
+          `本次清理 ${okCount} 项${failed.length ? `，${failed.length} 项失败` : ''}，约释放 ${fmtSize(showSize)}。`,
+          failed.length ? 'warn' : 'ok'
+        ),
+        failed.length
+          ? el('ul', { class: 'clean-list' }, ...failed.map((x) => el('li', { text: `${x.id}：${x.detail || '失败'}` })))
+          : null
+      );
+      if (freed > 0) {
+        toast(`已释放约 ${fmtSize(freed)} 空间`, 'ok');
+      } else if (failed.length) {
+        toast(`${failed.length} 项清理失败，详情见下方`, 'error');
+      } else {
+        toast('清理完成，但没有可释放的空间（可能已被清理过）', 'warn');
+      }
+      document.querySelectorAll('.modal-overlay').forEach((o) => o.remove());
+      document.body.classList.remove('modal-open');
+      await scan();
+    } catch (err) {
+      toast('清理失败：' + (err.message || err), 'error');
+      resultBox.replaceChildren(note('清理失败：' + (err.message || err), 'error'));
+    } finally {
+      confirmBtns.forEach((b) => { b.disabled = false; b.textContent = '确认清理'; });
+    }
+  }
+
   async function runClean() {
     if (!selected.size) {
       toast('还没有勾选任何项：点一下卡片即可选中（「需确认」项需手动勾选）', 'warn');
       return;
     }
-    const size = pickedSize();
-    if (!window.confirm(`确认清理所选 ${selected.size} 项（约 ${fmtSize(size)}）？此操作不可撤销。`)) return;
-
-    resultBox.replaceChildren(spinner('正在清理…'));
-    try {
-      const r = await api('/api/cleanup/run', { ids: [...selected] });
-      const okCount = (r.results || []).filter((x) => x.ok).length;
-      const failed = (r.results || []).filter((x) => !x.ok);
-      resultBox.replaceChildren(
-        note(`已清理 ${okCount} 项${failed.length ? `，${failed.length} 项失败` : ''}，约释放 ${fmtSize(size)}。`, failed.length ? 'warn' : 'ok'),
-        failed.length
-          ? el('ul', { class: 'clean-list' }, ...failed.map((x) => el('li', { text: `${x.id}：${x.detail || '失败'}` })))
-          : null
-      );
-      await scan();
-    } catch (err) {
-      resultBox.replaceChildren(note('清理失败：' + (err.message || err), 'error'));
-    }
+    openConfirmModal(new Set(selected));
   }
 
   await scan();

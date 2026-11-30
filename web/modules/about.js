@@ -77,6 +77,7 @@ export async function render(root) {
       rel: 'noreferrer noopener',
       text: '版本发布与更新日志',
     });
+    let updateBtn = null;
 
     async function check() {
       info.replaceChildren(el('span', { class: 'hint', text: '正在检查…' }));
@@ -98,7 +99,63 @@ export async function render(root) {
       info.replaceChildren(
         el('span', { class: 'update-ver', text: 'v' + d.current }),
         d.hasUpdate ? badge('发现新版本 v' + d.latest, 'warn') : badge('已是最新', 'ok'),
-        el('span', { class: 'hint', text: d.hasUpdate ? `最新版本 v${d.latest}，可前往 Releases 下载。` : `当前已是最新版本 ${d.latest || d.current}` }));
+        el('span', { class: 'hint', text: d.hasUpdate ? `最新版本 v${d.latest}` : `当前已是最新版本 ${d.latest || d.current}` }),
+        d.hasUpdate ? updateBtn = button('立即更新', () => startUpdate(d.latest), { variant: 'primary' }) : null);
+    }
+
+    async function startUpdate(target) {
+      if (!window.confirm(`确认更新到 v${target}？应用会自动重启，期间页面会短暂断开。`)) return;
+      const box = el('div', { class: 'update-progress' }, el('span', { class: 'hint', text: '正在下载安装包…' }));
+      info.replaceChildren(box);
+      try {
+        const r = await api('/api/update/install', {});
+        if (!r.started) {
+          info.replaceChildren(el('span', { class: 'hint', text: r.message || '未开始更新' }));
+          return;
+        }
+        box.replaceChildren(el('span', { class: 'hint', text: `安装包已下载（${(r.size / 1048576).toFixed(1)} MB），正在安装，应用会自动重启…` }));
+        await pollStatus(r.current, r.target);
+      } catch (err) {
+        info.replaceChildren(
+          note('更新失败：' + (err.message || err), 'warn'),
+          el('div', { class: 'set-row' },
+            el('span', { class: 'hint', text: '可到 Releases 页面手动下载安装包。' }),
+            link));
+      }
+    }
+
+    async function pollStatus(from, target) {
+      const deadline = Date.now() + 3 * 60 * 1000; // 最多等 3 分钟
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 2500));
+        let s;
+        try {
+          s = await api('/api/update/status');
+        } catch {
+          continue; // 应用重启期间请求会失败，继续等
+        }
+        if (s.done) {
+          info.replaceChildren(
+            el('span', { class: 'update-ver', text: 'v' + s.current }),
+            badge('已更新到 v' + s.current, 'ok'),
+            el('span', { class: 'hint', text: '更新完成，建议刷新页面或重新打开应用。' }),
+            button('刷新页面', () => location.reload(), { variant: 'ghost' }));
+          return;
+        }
+        if (s.exit_code !== null && s.exit_code !== 0) {
+          info.replaceChildren(
+            note(`自动安装没有完成（退出码 ${s.exit_code}）。安装包已保存到：${s.file || '应用数据目录'}`, 'warn'),
+            el('div', { class: 'set-row' },
+              el('span', { class: 'hint', text: '可到 fnOS 应用中心手动安装该包，或稍后重试。' }),
+              s.log ? button('查看日志', () => {
+                info.appendChild(el('pre', { class: 'code-block', style: { marginTop: '8px', whiteSpace: 'pre-wrap', maxHeight: '220px', overflow: 'auto' }, text: s.log }));
+              }, { variant: 'ghost' }) : null));
+          return;
+        }
+      }
+      info.replaceChildren(
+        note('安装仍在进行或需要更久时间。可以稍后刷新页面查看版本号是否变化。', 'info'),
+        button('刷新页面', () => location.reload(), { variant: 'ghost' }));
     }
 
     // 进入页面自动检查一次（失败不打扰）
@@ -107,7 +164,7 @@ export async function render(root) {
     return el('section', { class: 'card' },
       el('div', { class: 'card-head' },
         el('h3', { text: '版本与更新' }),
-        el('p', { class: 'card-desc', text: '从 GitHub Releases 获取最新版本；本工具不会自动下载或安装更新。' })),
+        el('p', { class: 'card-desc', text: '发现新版本时可一键下载并安装，应用会自动重启；也可到 Releases 手动下载。' })),
       el('div', { class: 'set-row' }, info, el('span', { style: { flex: '1' } }), link, checkBtn));
   }
 }

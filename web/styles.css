@@ -17,15 +17,15 @@
   --accent: #4dabf7;
   --accent-2: #a78bfa;
   --accent-soft: rgba(77, 171, 247, 0.14);
-  --ok: #34d399;
-  --warn: #fbbf24;
-  --danger: #f87171;
+  --ok: #22c55e;
+  --warn: #f59e0b;
+  --danger: #ef4444;
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.42);
   --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
   --shadow-lift: 0 24px 60px rgba(0, 0, 0, 0.5);
   --grad-accent: linear-gradient(135deg, #4dabf7 0%, #6f8cf7 55%, #a78bfa 100%);
   --radius: 16px;
-  --radius-lg: 18px;
+  --radius-lg: 16px;
   --mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Consolas, "Courier New", monospace;
 }
 
@@ -43,9 +43,9 @@
   --accent: #2563eb;
   --accent-2: #4f7df3;
   --accent-soft: #eef4ff;
-  --ok: #16a34a;
-  --warn: #d97706;
-  --danger: #dc2626;
+  --ok: #22c55e;
+  --warn: #f59e0b;
+  --danger: #ef4444;
   --shadow: none;
   --shadow-sm: none;
   --grad-accent: #2563eb;
@@ -1351,3 +1351,787 @@ body.modal-open { overflow: hidden; }
 [data-density="compact"] .card-head { margin-bottom: 12px; }
 [data-density="compact"] .stats { gap: 8px; }
 [data-density="compact"] .table td { padding: 6px 10px; }
+/* ---------------- 一键体检 ---------------- */
+.check-top { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 14px; align-items: stretch; }
+@media (max-width: 760px) { .check-top { grid-template-columns: minmax(0, 1fr); } }
+/* 健康评分环形图 */
+.score-donut {
+  width: 156px; height: 156px; border-radius: 50%;
+  display: grid; place-items: center; position: relative;
+}
+.score-donut::before {
+  content: ""; position: absolute; inset: 13px;
+  background: var(--panel-solid); border: 1px solid var(--border); border-radius: 50%;
+}
+.sd-inner { position: relative; z-index: 1; display: grid; gap: 1px; justify-items: center; text-align: center; }
+.sd-inner b { font-size: 42px; line-height: 1; letter-spacing: -0.02em; }
+.sd-label { font-size: 12px; color: var(--muted); }
+.sd-hint { font-style: normal; font-size: 11px; color: var(--text-2); max-width: 110px; }
+
+.check-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+.check-groups { display: grid; gap: 12px; }
+.check-group { border: 1px solid var(--border); border-radius: 12px; background: var(--panel); overflow: hidden; }
+.check-group-title {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 9px 14px; font-size: 12.5px; font-weight: 600; color: var(--text-2);
+  background: var(--panel-2); border-bottom: 1px solid var(--border);
+}
+.check-group-count { font-weight: 400; color: var(--muted); font-size: 11.5px; }
+.check-rows { display: grid; }
+.check-row { display: flex; gap: 10px; padding: 11px 14px; border-top: 1px solid var(--border); }
+.check-row:first-child { border-top: 0; }
+.check-dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 7px; flex: none; background: var(--muted); }
+.check-ok .check-dot { background: var(--ok); }
+.check-warn .check-dot { background: var(--warn); }
+.check-bad .check-dot { background: var(--danger); }
+.check-main { display: grid; gap: 3px; min-width: 0; }
+.check-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.check-line strong { font-size: 13px; font-weight: 600; }
+.check-sum { font-size: 12.5px; color: var(--text-2); }
+.check-advice { font-size: 12px; color: var(--warn); }
+.check-detail { font-size: 11.5px; color: var(--muted); word-break: break-all; }.check-cleanup { display: flex; align-items: center; gap: 8px; margin-left: auto; font-size: 12.5px; color: var(--text-2); }.check-cleanup-last { font-size: 11.5px; color: var(--ok); opacity: .9; }
+/* ==================================================================
+   移动端与视觉统一（覆盖，置于末尾）
+   ================================================================== */
+
+/* 汉堡按钮桌面端默认隐藏，<900 才显示 */
+.hamburger { display: none; }
+.topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+
+/* <900：侧边栏收成抽屉 + 汉堡菜单，触控目标升到 44px */
+@media (max-width: 900px) {
+  .shell { grid-template-columns: 1fr; }
+  .hamburger { display: grid; font-size: 18px; }
+  .sidebar {
+    position: fixed; top: 0; left: 0; bottom: 0; width: 264px; z-index: 50;
+    height: 100vh; overflow-y: auto;
+    transform: translateX(-102%);
+    transition: transform .24s cubic-bezier(.4, 0, .2, 1);
+    box-shadow: none;
+  }
+  .sidebar.open { transform: none; box-shadow: var(--shadow-lift); }
+  .sidebar-foot { display: none; }
+  .scrim {
+    position: fixed; inset: 0; z-index: 40;
+    background: rgba(8, 12, 20, 0.5);
+    opacity: 0; pointer-events: none; transition: opacity .24s;
+  }
+  .scrim.show { opacity: 1; pointer-events: auto; }
+  .topbar { padding: 12px 14px; }
+  .topbar-title h1 { font-size: 16px; }
+  .topbar-title p { display: none; }
+  .view { padding: 16px; }
+  .footer { padding: 14px 16px 20px; }
+  .btn, .seg, .tab, .nav-item, .icon-btn, .mini, .hint-link { min-height: 44px; }
+  .icon-btn { width: 44px; height: 44px; }
+  .btn { align-items: center; }
+  .table-wrap { max-height: none; }
+}
+
+/* Mobile First：<768 强制单列，杜绝横向滚动 */
+@media (max-width: 768px) {
+  .grid, .split, .split-wide, .two-col, .about-pair, .speed-panel,
+  .speed-grid, .form-grid, .check-top, .check-groups, .pulse-grid,
+  .store-grid, .info-grid, .kv-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .pulse-net, .two-span { grid-column: auto !important; }
+  #view { padding: 12px; gap: 12px; }
+  .card { padding: 16px; }
+  .topbar { padding: 10px 12px; }
+  .footer { display: none; }
+}
+
+/* 图表/曲线容器在手机上不撑破页面 */
+@media (max-width: 768px) {
+  .curve, .chart, .pulse-card svg, canvas { width: 100% !important; max-width: 100%; }
+  .pulse-card { padding: 14px; border-radius: 16px; }
+}
+/* 抽屉里导航恢复纵向整列，避免旧规则把项排成横排溢出 */
+@media (max-width: 900px) {
+  .nav { flex-direction: column; overflow-y: auto; }
+  .nav-item { width: 100%; flex: none; }
+  .nav-group { display: block; }
+}
+/* ==================================================================
+   监控仪表盘 · 全屏监控（Kiosk）模式
+   ================================================================== */
+body.kiosk { overflow: hidden; background: var(--bg); }
+body.kiosk .sidebar,
+body.kiosk .topbar,
+body.kiosk .footer,
+body.kiosk .pulse-weather-bar { display: none !important; }
+body.kiosk .main { padding: 0; }
+body.kiosk #view { padding: 12px; max-width: none; gap: 10px; height: 100vh; overflow-y: auto; }
+body.kiosk .pulse-grid { gap: 10px; }
+body.kiosk .pulse-toolbar { display: none; }
+
+/* 全屏监控下让仪表盘在宽屏铺得更满：大屏 3 列及以上，中等 2 列，窄屏 1 列 */
+body.kiosk .pulse-grid { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+body.kiosk .pulse-net { grid-column: span 2; }
+@media (max-width: 900px) { body.kiosk .pulse-grid { grid-template-columns: 1fr; } body.kiosk .pulse-net { grid-column: auto; } }
+
+/* 全屏监控下更醒目的大字时间与指标 */
+body.kiosk .clock-time { font-size: 34px; }
+body.kiosk .pulse-metric .pm-value { font-size: 20px; }
+
+/* 浮动「退出监控」按钮 */
+.kiosk-exit {
+  position: fixed; top: 14px; right: 14px; z-index: 9999;
+  padding: 10px 16px; min-height: 44px;
+  border-radius: 999px; border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+  color: var(--text); font-size: 13px; cursor: pointer;
+  backdrop-filter: blur(8px); box-shadow: var(--shadow-sm);
+}
+.kiosk-exit:hover { color: var(--danger); border-color: var(--danger); }
+/* 修正：kiosk 下隐藏侧栏后，shell 仍是 236px+1fr，导致 main 被挤进窄列 */
+body.kiosk .shell { display: block !important; grid-template-columns: none; }
+body.kiosk .main { width: 100%; min-height: 100vh; }
+body.kiosk #view { width: 100%; max-width: none; margin: 0; }
+/* 全屏监控：按断点固定列数 + 卡片跨列，消除宽屏空洞 */
+body.kiosk .pulse-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: row dense;
+  align-items: stretch;
+}
+body.kiosk .pulse-net { grid-column: span 2; }
+body.kiosk .pulse-wide { grid-column: span 2; }
+body.kiosk .pulse-docker-slot { grid-column: span 2; }
+
+/* 中等宽屏：3 列，宽卡片整行 */
+@media (max-width: 1500px) {
+  body.kiosk .pulse-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  body.kiosk .pulse-wide,
+  body.kiosk .pulse-docker-slot { grid-column: 1 / -1; }
+}
+
+/* 平板横屏/小屏：2 列 */
+@media (max-width: 1180px) {
+  body.kiosk .pulse-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body.kiosk .pulse-net { grid-column: span 2; }
+}
+
+/* 手机：单列 */
+@media (max-width: 760px) {
+  body.kiosk .pulse-grid { grid-template-columns: 1fr; }
+  body.kiosk .pulse-net,
+  body.kiosk .pulse-wide,
+  body.kiosk .pulse-docker-slot { grid-column: auto; }
+}
+
+/* 全屏下卡片留白略缩，信息密度更高 */
+body.kiosk .pulse-card { padding: 14px 16px; }
+/* 体检：健康分环形图旁边的说明区 */
+.check-legend { display: grid; gap: 12px; align-content: start; padding: 10px 4px; }
+
+/* 系统清理：确认弹窗内的可勾选清单 */
+.clean-confirm .modal-body { display: grid; gap: 14px; }
+.clean-confirm-sum { font-size: 13px; font-weight: 600; color: var(--text); }
+.clean-confirm-list { display: grid; gap: 8px; }
+.clean-confirm-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px;
+  cursor: pointer; user-select: none; transition: .15s;
+}
+.clean-confirm-row.is-on { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); background: var(--accent-soft); }
+.clean-confirm-main { display: grid; gap: 1px; flex: 1; min-width: 0; }
+.clean-confirm-title { font-size: 13px; font-weight: 550; color: var(--text); }
+.clean-confirm-desc { font-size: 11px; color: var(--muted); word-break: break-all; }
+.clean-confirm-side { display: flex; align-items: center; gap: 8px; flex: none; }
+.clean-confirm-side b { font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+/* 清理页：按钮不收缩，选中统计单独显示，避免文字溢出 */
+.set-row > .btn { flex: 0 0 auto; }
+.clean-picked { margin: 0; font-size: 12.5px; color: var(--text-2); }
+/* ==================================================================
+   手机端底部 Tab 导航（首页/体检/清理/应用/更多）
+   ================================================================== */
+.tabbar { display: none; }
+
+@media (max-width: 900px) {
+  .tabbar {
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+    background: color-mix(in srgb, var(--panel) 96%, transparent);
+    backdrop-filter: blur(14px);
+    border-top: 1px solid var(--border);
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, .10);
+  }
+  .tab-item {
+    display: grid; justify-items: center; align-content: center; gap: 3px;
+    min-height: 52px; padding: 6px 4px; border: 0; border-radius: 12px;
+    background: transparent; color: var(--muted); text-decoration: none;
+    font-size: 11px; cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .tab-item:active { transform: scale(.97); }
+  .tab-item.active { color: var(--accent); background: var(--accent-soft); }
+  .tab-icon { display: grid; place-items: center; }
+  .tab-icon svg { width: 22px; height: 22px; }
+  .tab-label { line-height: 1; }
+
+  /* 底部栏不遮挡内容；底部 Tab 取代汉堡菜单 */
+  .main { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+  .hamburger { display: none !important; }
+}
+
+/* 全屏监控时隐藏底部 Tab */
+body.kiosk .tabbar { display: none !important; }
+/* ---------------- 监控：能耗卡 ---------------- */
+.pulse-power {
+  background:
+    radial-gradient(320px 150px at 100% 0%, color-mix(in srgb, #f59e0b 14%, transparent), transparent 70%),
+    var(--panel);
+  border-color: color-mix(in srgb, #f59e0b 28%, var(--border));
+}
+.power-body { display: grid; gap: 10px; align-content: center; height: 100%; }
+.power-main { display: flex; align-items: baseline; gap: 4px; color: #f59e0b; }
+.power-value { font-size: 34px; line-height: 1; font-weight: 680; letter-spacing: -0.02em; }
+.power-unit { font-size: 14px; font-weight: 600; opacity: .85; }
+.power-lines { display: grid; gap: 2px; font-size: 12px; color: var(--text-2); }
+.power-price { color: var(--muted); font-size: 11px; }
+/* ==================================================================
+   监控仪表盘（新版）：色调卡片 + 响应式网格
+   ================================================================== */
+.monitor-grid {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+.monitor-grid > .pulse-card { padding: 14px 16px; border-radius: 16px; }
+.monitor-grid .span-all { grid-column: 1 / -1; }
+
+/* 功能色卡：左侧色条 + 极淡底色 */
+.tint-green  { border-color: color-mix(in srgb, #22c55e 26%, var(--border)); background: color-mix(in srgb, #22c55e 5%, var(--panel)); }
+.tint-blue   { border-color: color-mix(in srgb, #3b82f6 26%, var(--border)); background: color-mix(in srgb, #3b82f6 5%, var(--panel)); }
+.tint-purple { border-color: color-mix(in srgb, #a78bfa 26%, var(--border)); background: color-mix(in srgb, #a78bfa 5%, var(--panel)); }
+.tint-orange { border-color: color-mix(in srgb, #f59e0b 28%, var(--border)); background: color-mix(in srgb, #f59e0b 6%, var(--panel)); }
+.tint-gray   { border-color: var(--border); }
+
+/* 卡片内排版 */
+.dash-main { display: flex; align-items: baseline; gap: 5px; margin: 2px 0 8px; }
+.dash-big { font-size: 28px; line-height: 1.05; font-weight: 680; letter-spacing: -0.02em; color: var(--text); }
+.dash-unit { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.dash-sub { margin-top: 8px; font-size: 11.5px; color: var(--text-2); line-height: 1.5; }
+.dash-state { font-size: 26px; font-weight: 700; }
+.dash-state.is-ok { color: var(--ok); }
+.dash-state.is-bad { color: var(--danger); }
+
+/* 健康卡 */
+.dash-health { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.dash-ring { width: 104px; height: 104px; }
+.dash-ring::before { inset: 10px; }
+.dash-ring b { font-size: 30px; }
+.dash-ring .sd-label { font-size: 10.5px; }
+.dash-health-text { display: grid; gap: 3px; min-width: 0; flex: 1; }
+.dash-health-text strong { font-size: 15px; }
+.dash-health-text span { font-size: 12px; color: var(--text-2); }
+.dash-health-time { color: var(--muted) !important; font-size: 11px !important; }
+.dash-health-text .btn { justify-self: start; margin-top: 4px; }
+
+/* 硬盘条 */
+.disk-bars { display: grid; gap: 10px; }
+.disk-bar-row { display: grid; gap: 4px; }
+.disk-bar-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.disk-bar-name { font-weight: 600; color: var(--text); }
+.disk-bar-size { color: var(--text-2); }
+.disk-bar-sub { font-size: 11px; color: var(--muted); }
+
+/* 手机：两列紧凑排布（超窄屏单列） */
+@media (max-width: 768px) {
+  .monitor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px; }
+  .monitor-grid > .pulse-card { padding: 12px; }
+  .dash-big { font-size: 23px; }
+  .dash-health { gap: 12px; }
+  .dash-ring { width: 84px; height: 84px; }
+  .dash-ring b { font-size: 24px; }
+}
+@media (max-width: 420px) {
+  .monitor-grid { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+/* 全屏监控：宽屏三列起步，铺满 */
+body.kiosk .monitor-grid { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+body.kiosk .monitor-grid .span-all { grid-column: 1 / -1; }
+/* ==================================================================
+   仪表盘视觉收敛 v2：中性卡片 + 点缀色，去彩色整片底
+   ================================================================== */
+.monitor-grid .pulse-card,
+.monitor-grid .tint-green,
+.monitor-grid .tint-blue,
+.monitor-grid .tint-purple,
+.monitor-grid .tint-orange,
+.monitor-grid .tint-gray {
+  background: var(--panel) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: none !important;
+  border-radius: 16px;
+  padding: 15px 16px;
+}
+.monitor-grid .pulse-card::before { display: none; }
+
+.monitor-grid .pulse-head { margin-bottom: 10px; align-items: center; }
+.monitor-grid .pulse-title {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-size: 12px; font-weight: 550; color: var(--text-2); letter-spacing: .01em;
+}
+.pulse-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; display: inline-block; }
+.monitor-grid .pulse-chip {
+  background: transparent; border: 1px solid var(--border);
+  color: var(--muted); font-size: 10.5px; padding: 1px 8px;
+}
+
+.monitor-grid .dash-main { margin: 0 0 8px; gap: 4px; }
+.monitor-grid .dash-big { font-size: 27px; font-weight: 640; letter-spacing: -0.02em; }
+.monitor-grid .dash-unit { font-size: 12px; color: var(--muted); }
+.monitor-grid .dash-sub {
+  margin-top: 8px; font-size: 11.5px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.monitor-grid .dash-state { font-size: 24px; }
+.monitor-grid .meter { height: 5px; border-radius: 99px; margin-top: 6px; }
+.monitor-grid .meter > i { border-radius: 99px; }
+
+/* 健康卡：与卡片同底色，环用主色 */
+.monitor-grid .dash-health { background: var(--panel) !important; }
+.dash-health-text strong { font-size: 15px; }
+.dash-health-text span { font-size: 12px; color: var(--text-2); }
+.dash-health-time { color: var(--muted) !important; font-size: 11px !important; }
+
+/* 时钟卡：数字更克制，副信息一行 */
+.monitor-grid .clock-card { background: var(--panel) !important; }
+.monitor-grid .clock-time { font-size: 40px; letter-spacing: -0.02em; }
+/* ==================================================================
+   仪表盘 · NasPulse 暗黑科技风
+   ================================================================== */
+.monitor-grid {
+  --np-green: #22e5a0;
+  --np-purple: #a78bfa;
+  --np-blue: #38bdf8;
+  --np-amber: #f59e0b;
+  --np-red: #ef4444;
+  --np-card: #0e1522;
+  --np-line: rgba(148, 173, 214, .12);
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 10px;
+}
+
+/* 卡片：深底 + 细边 + 内发光，去掉旧阴影/渐变 */
+.monitor-grid .pulse-card {
+  position: relative;
+  background: var(--np-card) !important;
+  border: 1px solid var(--np-line) !important;
+  border-radius: 14px;
+  padding: 13px 14px 14px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04) !important;
+  overflow: hidden;
+}
+.monitor-grid .pulse-card::before { display: none; }
+.monitor-grid .pulse-card::after {
+  content: "";
+  position: absolute; inset: 0 0 auto 0; height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(34, 229, 160, .35), transparent);
+  opacity: .5;
+}
+
+/* 标题：英文大写 + 字间距 */
+.monitor-grid .pulse-head { margin-bottom: 9px; display: flex; align-items: center; justify-content: space-between; }
+.monitor-grid .pulse-title {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: .16em;
+  color: #8fa3bf; text-transform: uppercase;
+}
+.pulse-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  box-shadow: 0 0 8px currentColor;
+}
+.monitor-grid .np-chip {
+  font-size: 10px; padding: 1px 7px; border-radius: 999px;
+  border: 1px solid var(--np-line); color: #8fa3bf;
+  background: rgba(255, 255, 255, .03); letter-spacing: .04em;
+}
+
+/* 大数字 */
+.monitor-grid .np-main { display: flex; align-items: baseline; gap: 5px; margin: 2px 0 6px; }
+.monitor-grid .np-big {
+  font-size: 32px; line-height: 1.02; font-weight: 700; color: #f2f7ff;
+  letter-spacing: -0.03em; font-variant-numeric: tabular-nums;
+}
+.monitor-grid .np-unit { font-size: 12px; color: #7f93ad; font-weight: 600; }
+
+/* 行 / 键值 */
+.monitor-grid .np-list { display: grid; gap: 5px; }
+.monitor-grid .np-list-tight { gap: 3px; margin-top: 6px; }
+.monitor-grid .np-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.monitor-grid .np-label {
+  font-size: 10px; letter-spacing: .12em; color: #7086a1;
+  text-transform: uppercase; font-weight: 600; white-space: nowrap;
+}
+.monitor-grid .np-value {
+  font-size: 12px; color: #dbe6f5; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right;
+}
+
+/* 指标行 + 发光细条 */
+.monitor-grid .np-metric { margin-bottom: 9px; }
+.monitor-grid .np-metric-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.monitor-grid .np-val { font-size: 13px; color: #eaf2ff; font-weight: 700; font-variant-numeric: tabular-nums; }
+.monitor-grid .meter {
+  height: 4px; border-radius: 99px; background: rgba(255, 255, 255, .07);
+  overflow: hidden;
+}
+.monitor-grid .meter > i { border-radius: 99px; background: var(--np-green); box-shadow: 0 0 10px rgba(34, 229, 160, .55); }
+.monitor-grid .meter > i.warn { background: var(--np-amber); box-shadow: 0 0 10px rgba(245, 158, 11, .5); }
+.monitor-grid .meter > i.danger { background: var(--np-red); box-shadow: 0 0 10px rgba(239, 68, 68, .5); }
+.monitor-grid .np-bar-purple + .meter > i,
+.monitor-grid .meter.np-bar-purple > i { background: var(--np-purple); box-shadow: 0 0 10px rgba(167, 139, 250, .55); }
+
+/* 2 列小格 */
+.monitor-grid .np-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+.monitor-grid .np-cell {
+  display: grid; gap: 2px;
+  background: rgba(255, 255, 255, .025); border: 1px solid var(--np-line);
+  border-radius: 9px; padding: 7px 9px;
+}
+.monitor-grid .np-cell-val { font-size: 13px; color: #eaf2ff; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* 健康环 */
+.monitor-grid .np-health { display: flex; align-items: center; gap: 12px; }
+.monitor-grid .np-ring { width: 76px; height: 76px; flex: none; }
+.monitor-grid .np-ring::before { inset: 7px; background: var(--np-card); border-color: transparent; }
+.monitor-grid .np-ring b { font-size: 22px; }
+.monitor-grid .np-health-text { display: grid; gap: 2px; min-width: 0; }
+.monitor-grid .np-health-text strong { font-size: 13px; color: #eaf2ff; }
+.monitor-grid .np-health-text span { font-size: 11px; color: #8fa3bf; }
+
+/* 网络速率 */
+.monitor-grid .np-net-rates { display: flex; gap: 18px; margin-bottom: 4px; }
+.monitor-grid .np-net-item { display: grid; gap: 1px; }
+.monitor-grid .np-net-val { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.monitor-grid .np-net-val.up { color: #f472b6; }
+.monitor-grid .np-net-val.down { color: var(--np-green); }
+.monitor-grid .np-net-card .net-chart { height: 74px; }
+.monitor-grid .np-net-card .net-chart svg { height: 74px; }
+
+/* 存储池 */
+.monitor-grid .np-pools { display: grid; gap: 8px; margin-top: 8px; }
+.monitor-grid .np-pool { display: grid; gap: 4px; }
+.monitor-grid .np-pool-head { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; }
+.monitor-grid .np-pool-name { color: #cfe0f5; font-weight: 600; }
+.monitor-grid .np-pool-pct { color: #7f93ad; font-variant-numeric: tabular-nums; }
+
+/* 硬盘小卡 */
+.monitor-grid .np-drive-card { grid-column: span 2; }
+.monitor-grid .np-drives { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 8px; }
+.monitor-grid .np-drive {
+  background: rgba(255, 255, 255, .03); border: 1px solid var(--np-line);
+  border-radius: 10px; padding: 8px 9px; display: grid; gap: 3px;
+}
+.monitor-grid .np-drive-size { font-size: 15px; font-weight: 700; color: #eaf2ff; }
+.monitor-grid .np-drive-type { font-size: 10px; color: #7f93ad; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.monitor-grid .np-drive-meta { display: flex; justify-content: space-between; font-size: 10px; color: #7086a1; letter-spacing: .08em; }
+.monitor-grid .np-drive-meta b { color: #dbe6f5; letter-spacing: 0; }
+.monitor-grid .np-good { color: var(--np-green) !important; }
+.monitor-grid .np-bad { color: var(--np-red) !important; }
+
+/* 时钟卡：霓虹时间 */
+.monitor-grid .clock-card { grid-column: 1 / -1; background: var(--np-card) !important; }
+.monitor-grid .clock-time {
+  font-size: 44px; font-weight: 700; letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums; color: #f2f7ff;
+  text-shadow: 0 0 22px rgba(34, 229, 160, .18);
+}
+.monitor-grid .clock-date, .monitor-grid .clock-sub { color: #8fa3bf; }
+.monitor-grid .live-dot { background: var(--np-green); box-shadow: 0 0 10px rgba(34, 229, 160, .8); }
+
+/* 网格跨度：宽卡片占两列 */
+.monitor-grid .np-net-card { grid-column: span 2; }
+.monitor-grid .np-drive-card { grid-column: span 2; }
+
+/* 手机：两列，宽卡整行 */
+@media (max-width: 900px) {
+  .monitor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px; }
+  .monitor-grid .np-net-card,
+  .monitor-grid .np-drive-card { grid-column: 1 / -1; }
+  .monitor-grid .np-big { font-size: 26px; }
+  .monitor-grid .clock-time { font-size: 34px; }
+}
+@media (max-width: 420px) {
+  .monitor-grid { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+/* 浅色主题下仍保持深色仪表盘（NasPulse 风格是深色） */
+[data-theme="light"] .monitor-grid { background: transparent; }
+
+/* ==================================================================
+   仪表盘布局（三排）：时间天气 / 设备 / CPU·内存·温度
+                       网络流量(宽) / 能耗
+                       存储池(整行)
+   文案中文：去掉英文大写与字间距
+   ================================================================== */
+.monitor-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* 第二排：网络流量占两列，能耗占一列 */
+.monitor-grid .np-net-card { grid-column: span 2; }
+
+/* 第三排：存储池整行 */
+.monitor-grid .np-storage-card { grid-column: 1 / -1; }
+
+/* 时间天气卡占第一排第一格（不再整行） */
+.monitor-grid .clock-card { grid-column: auto; }
+
+/* 中文标题：正常字号、不加字距、不全大写 */
+.monitor-grid .pulse-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #cfe0f5;
+}
+.monitor-grid .np-label {
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #7f93ad;
+  font-weight: 500;
+}
+.monitor-grid .np-chip {
+  font-size: 10.5px;
+  letter-spacing: 0;
+}
+
+/* 存储池：读取/写入 + 每条占用的横向排布（照参考图） */
+.monitor-grid .np-storage-card .np-pool-head { font-size: 12px; }
+.monitor-grid .np-storage-card .np-pools { gap: 10px; }
+
+/* 平板：两列 */
+@media (max-width: 1080px) {
+  .monitor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .monitor-grid .np-net-card { grid-column: 1 / -1; }
+}
+
+/* 手机：单列，顺序不变 */
+@media (max-width: 720px) {
+  .monitor-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .monitor-grid .np-net-card,
+  .monitor-grid .np-storage-card,
+  .monitor-grid .clock-card { grid-column: auto; }
+}
+
+/* ==================================================================
+   仪表盘自适应精修：桌面 / 平板 / 手机 / 全屏监控
+   ================================================================== */
+
+/* 内容居中限宽，避免超宽屏把卡片拉得很扁 */
+.monitor-grid {
+  width: 100%;
+  max-width: 1560px;
+  margin: 0 auto;
+  align-items: stretch;
+}
+
+/* 字号随视口轻微缩放，宽屏不显小、窄屏不溢出 */
+.monitor-grid .np-big { font-size: clamp(24px, 2.1vw, 32px); }
+.monitor-grid .np-net-val { font-size: clamp(16px, 1.5vw, 19px); }
+.monitor-grid .clock-time { font-size: clamp(30px, 3.3vw, 44px); }
+.monitor-grid .pulse-card { padding: clamp(11px, 1vw, 14px) clamp(12px, 1.1vw, 15px); }
+
+/* 卡片内文字过长一律省略，不撑破卡片 */
+.monitor-grid .np-value,
+.monitor-grid .np-pool-name,
+.monitor-grid .np-pool-pct { min-width: 0; }
+.monitor-grid .np-pool-pct { white-space: nowrap; }
+
+/* 桌面宽屏：三列，第一排等高三卡 */
+@media (min-width: 1081px) {
+  .monitor-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* 平板：两列，并把「能耗」提到网络前，避免出现空格子 */
+@media (max-width: 1080px) {
+  .monitor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .monitor-grid .np-net-card { grid-column: 1 / -1; order: 5; }
+  .monitor-grid .np-power-card { order: 4; }
+  .monitor-grid .np-storage-card { grid-column: 1 / -1; order: 6; }
+}
+
+/* 手机：单列，收紧间距、曲线加高一点更好看 */
+@media (max-width: 720px) {
+  .monitor-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 9px;
+  }
+  .monitor-grid .pulse-card { padding: 12px 13px; border-radius: 13px; }
+  .monitor-grid .clock-card,
+  .monitor-grid .np-net-card,
+  .monitor-grid .np-storage-card { grid-column: auto; }
+  .monitor-grid .np-net-card { order: 5; }
+  .monitor-grid .np-power-card { order: 4; }
+  .monitor-grid .np-storage-card { order: 6; }
+  .monitor-grid .np-net-card .net-chart,
+  .monitor-grid .np-net-card .net-chart svg { height: 96px; }
+  .monitor-grid .np-grid2 { gap: 6px; }
+  .monitor-grid .np-cell { padding: 6px 8px; }
+  .monitor-grid .np-pool-head { flex-wrap: wrap; gap: 2px 8px; }
+  .monitor-grid .np-pool-pct { font-size: 10.5px; }
+}
+
+/* 全屏监控：四列 + 密集填充，宽卡自动跨列 */
+body.kiosk .monitor-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: row dense;
+  max-width: none;
+}
+body.kiosk .monitor-grid .np-net-card { grid-column: span 2; order: 0; }
+body.kiosk .monitor-grid .np-power-card { order: 0; }
+body.kiosk .monitor-grid .np-storage-card { grid-column: 1 / -1; order: 0; }
+body.kiosk .monitor-grid .clock-card { grid-column: span 1; }
+
+@media (max-width: 1180px) {
+  body.kiosk .monitor-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body.kiosk .monitor-grid .np-net-card { grid-column: 1 / -1; }
+}
+
+/* ==================================================================
+   仪表盘编辑模式 / 添加卡片 / 快捷卡
+   ================================================================== */
+.dash-add { display: none; }
+
+/* 编辑态卡片 */
+.monitor-grid .pulse-card.dash-editing,
+.monitor-grid .np-shortcut.dash-editing {
+  outline: 1px dashed color-mix(in srgb, var(--np-green, #22e5a0) 55%, transparent);
+  outline-offset: 3px;
+  cursor: grab;
+}
+.monitor-grid .dash-editing.dash-dragging { opacity: .5; cursor: grabbing; }
+.monitor-grid .dash-editing.dash-over {
+  outline: 2px dashed var(--np-green, #22e5a0);
+  background: color-mix(in srgb, var(--np-green, #22e5a0) 8%, var(--np-card, transparent)) !important;
+}
+
+.dash-tools {
+  position: absolute; top: 6px; right: 6px; z-index: 6;
+  display: flex; gap: 4px;
+}
+.dash-tools button {
+  width: 26px; height: 26px; border-radius: 8px;
+  border: 1px solid var(--np-line, var(--border));
+  background: rgba(10, 16, 26, .9); color: #cfe0f5;
+  font-size: 12px; line-height: 1; cursor: pointer;
+}
+.dash-tools button:hover { color: var(--np-green, #22e5a0); border-color: currentColor; }
+
+/* 添加卡片面板 */
+.dash-add {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  margin-bottom: 10px; padding: 10px 12px;
+  border: 1px dashed color-mix(in srgb, var(--np-green, #22e5a0) 40%, transparent);
+  border-radius: 12px; background: color-mix(in srgb, var(--np-green, #22e5a0) 5%, transparent);
+  font-size: 12px; color: var(--text-2);
+}
+.dash-add-title { font-size: 12px; color: #8fa3bf; }
+.dash-add-item {
+  padding: 5px 10px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--np-line, var(--border));
+  background: rgba(255, 255, 255, .04); color: #cfe0f5; font-size: 11.5px;
+}
+.dash-add-item:hover { color: var(--np-green, #22e5a0); border-color: currentColor; }
+
+/* 快捷卡 */
+.monitor-grid .np-shortcut {
+  display: flex; align-items: center; gap: 12px;
+  text-decoration: none; color: inherit;
+  transition: transform .14s ease, border-color .14s ease;
+}
+.monitor-grid .np-shortcut:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--np-green, #22e5a0) 55%, transparent) !important;
+  text-decoration: none;
+}
+.np-shortcut-icon { font-size: 26px; line-height: 1; flex: none; }
+.np-shortcut-main { display: grid; gap: 1px; min-width: 0; flex: 1; }
+.np-shortcut-main strong { font-size: 13.5px; color: #eaf2ff; }
+.np-shortcut-main span { font-size: 11px; color: #8fa3bf; }
+.np-shortcut-go {
+  font-size: 11px; color: var(--np-green, #22e5a0);
+  white-space: nowrap; flex: none;
+}
+
+@media (max-width: 720px) {
+  .dash-add { padding: 8px 10px; gap: 6px; }
+  .dash-tools button { width: 30px; height: 30px; }
+}
+
+/* 添加面板：分组行 */
+.dash-add { flex-direction: column; align-items: stretch; gap: 8px; }
+.dash-add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dash-add-row .dash-add-title { flex: none; }
+/* 修正：全屏监控用 3 列，避免网络(跨2)+能耗(1) 右侧留空 */
+body.kiosk .monitor-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+body.kiosk .monitor-grid .np-net-card { grid-column: span 2; }
+body.kiosk .monitor-grid .np-storage-card { grid-column: 1 / -1; }
+/* 全屏监控下不显示排版面板 */
+body.kiosk .dash-add { display: none !important; }
+
+/* 编辑态：给顶部工具按钮留出空间，避免遮住标题/徽章 */
+.monitor-grid .pulse-card.dash-editing,
+.monitor-grid .np-shortcut.dash-editing { padding-top: 36px; }
+.monitor-grid .dash-tools { top: 6px; right: 6px; }
+/* ==================================================================
+   仪表盘 · 已安装应用卡（沿用应用中心的卡片样式）
+   ================================================================== */
+.monitor-grid .app-tile {
+  display: flex; flex-direction: column; gap: 9px;
+  cursor: pointer;
+  transition: transform .15s ease, border-color .15s ease;
+}
+.monitor-grid .app-tile:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--np-green, #22e5a0) 45%, transparent) !important;
+}
+.app-tile-head { display: flex; align-items: center; gap: 10px; }
+.app-tile-icon {
+  width: 38px; height: 38px; border-radius: 11px; flex: none;
+  display: grid; place-items: center;
+  font-size: 19px; color: #fff; font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .25);
+}
+.app-tile-title { display: grid; gap: 1px; min-width: 0; flex: 1; }
+.app-tile-title strong {
+  font-size: 14px; color: #eaf2ff;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.app-tile-cat { font-size: 11px; color: #7f93ad; }
+.app-tile-badge {
+  font-size: 10px; padding: 2px 8px; border-radius: 999px; flex: none;
+  border: 1px solid color-mix(in srgb, var(--np-green, #22e5a0) 35%, transparent);
+  color: var(--np-green, #22e5a0);
+  background: color-mix(in srgb, var(--np-green, #22e5a0) 10%, transparent);
+}
+.app-tile-desc {
+  margin: 0; font-size: 11.5px; line-height: 1.55; color: #8fa3bf;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.app-tile-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; }
+.app-tile-ver { font-size: 10.5px; color: #7086a1; }
+.monitor-grid .app-tile-open {
+  padding: 5px 12px; font-size: 11.5px; border-radius: 8px; min-height: 28px;
+}
+
+/* 硬盘卡：整行显示，信息更完整 */
+.monitor-grid .np-drive-card { grid-column: 1 / -1; }
+.monitor-grid .np-drives { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 9px; }
+.monitor-grid .np-drive { gap: 4px; padding: 9px 10px; }
+.monitor-grid .np-drive-model {
+  font-size: 10.5px; color: #7086a1;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.monitor-grid .np-drive-meta { font-size: 10.5px; }
+@media (max-width: 720px) {
+  .monitor-grid .np-drives { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+}

@@ -7,8 +7,9 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
+const { spawn } = require('node:child_process');
 
-const { HttpError } = require('../lib/util');
+const { HttpError, findBin, DATA_DIR } = require('../lib/util');
 
 const OWNER = '84387822-a11y';
 const REPO = 'shuaishuai-nas';
@@ -151,6 +152,161 @@ async function check(ctx) {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* 自动更新：下载最新 fpk → 后台 install-fpk → 查询安装状态            */
+/* ------------------------------------------------------------------ */
+
+const UPDATE_DIR = path.join(DATA_DIR, 'update');
+const UPDATE_LOG = path.join(UPDATE_DIR, 'install.log');
+const UPDATE_STATE = path.join(UPDATE_DIR, 'state.json');
+
+const MIRRORS = [
+  (url) => url,
+  (url) => 'https://ghproxy.net/' + url,
+  (url) => 'https://ghfast.top/' + url,
+];
+
+function platformTag() {
+  return process.arch === 'arm64' ? 'arm' : 'x86';
+}
+
+function assetUrl(version) {
+  const v = normalize(version);
+  return `https://github.com/${OWNER}/${REPO}/releases/download/v${v}/shuaishuai_${v}_${platformTag()}.fpk`;
+}
+
+function readState() {
+  try {
+    return JSON.parse(fs.readFileSync(UPDATE_STATE, 'utf8')) || {};
+  } catch {
+    return {};
+  }
+}
+
+function logTail(max = 2000) {
+  try {
+    const text = fs.readFileSync(UPDATE_LOG, 'utf8');
+    return text.slice(-max);
+  } catch {
+    return '';
+  }
+}
+
+async function downloadFpk(version) {
+  fs.mkdirSync(UPDATE_DIR, { recursive: true });
+  const file = path.join(UPDATE_DIR, `shuaishuai_${normalize(version)}_${platformTag()}.fpk`);
+  const url = assetUrl(version);
+  let lastErr = '';
+
+  for (const rewrite of MIRRORS) {
+    const target = rewrite(url);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 180000);
+    try {
+      const res = await fetch(target, {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'ShuaiShuaiNAS-Updater/1.0' },
+        redirect: 'follow',
+      });
+      if (!res.ok) {
+        lastErr = `HTTP ${res.status}`;
+        continue;
+      }
+      const buf = Buffer.from(await res.arrayBuffer());
+      // 基本校验：太小或 HTML 页面说明没下到真包
+      if (buf.length < 100 * 1024) {
+        lastErr = `文件过小（${buf.length} 字节）`;
+        continue;
+      }
+      if (buf.subarray(0, 15).toString('utf8').includes('<!DOCTYPE') || buf.subarray(0, 5).toString() === '<html') {
+        lastErr = '下载到的是网页而不是安装包';
+        continue;
+      }
+      fs.writeFileSync(file, buf);
+      return { file, url: target, size: buf.length };
+    } catch (err) {
+      lastErr = err && err.name === 'AbortError' ? '下载超时' : (err.message || '网络错误');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  throw new HttpError(502, '下载安装包失败：' + (lastErr || '未知错误'));
+}
+
+/** 后台执行安装：升级会重启本应用，所以必须脱离当前进程。 */
+function spawnInstall(file) {
+  const bin = findBin('appcenter-cli');
+  if (!bin) {
+    throw new HttpError(501, `本机没有 appcenter-cli，无法自动安装。安装包已下载到 ${file}，可在 fnOS 应用中心手动安装。`);
+  }
+  fs.mkdirSync(UPDATE_DIR, { recursive: true });
+  fs.writeFileSync(UPDATE_LOG, '', 'utf8');
+
+  // 等 2 秒再装，先让本次 HTTP 响应返回；输出全部写到日志
+  const script = [
+    'sleep 2',
+    `"${bin}" install-fpk "${file}" >> "${UPDATE_LOG}" 2>&1`,
+    `echo "EXIT:$?" >> "${UPDATE_LOG}"`,
+  ].join('; ');
+
+  const child = spawn('/bin/sh', ['-c', script], { detached: true, stdio: 'ignore' });
+  child.unref();
+
+  fs.writeFileSync(UPDATE_STATE, JSON.stringify({
+    started_at: new Date().toISOString(),
+    file,
+    from_version: currentVersion(),
+    log: UPDATE_LOG,
+  }, null, 2), 'utf8');
+}
+
+async function install(ctx) {
+  // 先确认确实有新版本，避免误装
+  const latest = await fetchLatest();
+  const current = currentVersion();
+  if (!isNewer(latest.tag, current)) {
+    return { started: false, current, latest: normalize(latest.tag), message: '当前已是最新版本' };
+  }
+
+  const dl = await downloadFpk(latest.tag);
+  spawnInstall(dl.file);
+  cache = { ts: 0, data: null };
+
+  return {
+    started: true,
+    current,
+    target: normalize(latest.tag),
+    file: dl.file,
+    size: dl.size,
+    message: '已开始安装，应用会自动重启，请稍等片刻后刷新页面',
+  };
+}
+
+/** 查询安装进度：对比版本号 + 读取安装日志。 */
+function status() {
+  const state = readState();
+  const current = currentVersion();
+  const from = state.from_version || '';
+  const done = Boolean(from) && current !== from;
+  const log = logTail();
+  const exitMatch = /EXIT:(\d+)/.exec(log);
+  const exitCode = exitMatch ? Number(exitMatch[1]) : null;
+
+  return {
+    running: Boolean(state.started_at) && !done && exitCode === null,
+    done,
+    current,
+    from,
+    exit_code: exitCode,
+    log,
+    file: state.file || '',
+    started_at: state.started_at || '',
+  };
+}
+
 module.exports = [
   ['GET', '/api/update/check', check],
+  ['POST', '/api/update/install', install],
+  ['GET', '/api/update/status', status],
 ];

@@ -32,7 +32,7 @@ if (!TOKEN) {
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 
-const IGNORE_DIRS = new Set(['.git', 'node_modules', 'dist', 'var', 'coverage', '.idea', '.vscode']);
+const IGNORE_DIRS = new Set(['.git', 'node_modules', 'dist', 'var', 'coverage', '.idea', '.vscode', '_revert']);
 const IGNORE_FILES = new Set(['.DS_Store', '.env']);
 const IGNORE_EXT = ['.log'];
 

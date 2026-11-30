@@ -342,6 +342,179 @@ function diskList(mountList) {
 }
 
 /* ------------------------------------------------------------------ */
+/* 能耗估算（无功率传感器，按负载与磁盘数量估算，并累计日/月用电）     */
+/* ------------------------------------------------------------------ */
+
+const POWER_FILE = path.join(DATA_DIR, 'power.json');
+const POWER_PRICE = Number(process.env.SS_ELECTRICITY_PRICE) || 0.6; // 元/度
+const POWER_BASE_W = 12;      // 主板 + 网卡 + 内存等基础功耗
+const POWER_CPU_CORE_W = 6;   // 单核满载约 6W
+const POWER_HDD_W = 5.5;      // 机械盘待机功耗
+const POWER_SSD_W = 2;        // 固态盘功耗
+
+let powerState = null;
+let powerSavedAt = 0;
+
+function dayKey(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function monthKey(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function loadPowerState() {
+  if (powerState) return powerState;
+  let raw = null;
+  try { raw = JSON.parse(fs.readFileSync(POWER_FILE, 'utf8')); } catch { /* 首次运行 */ }
+  const d = new Date();
+  powerState = {
+    date: raw && raw.date ? raw.date : dayKey(d),
+    month: raw && raw.month ? raw.month : monthKey(d),
+    todayKwh: Number(raw && raw.todayKwh) || 0,
+    monthKwh: Number(raw && raw.monthKwh) || 0,
+    lastTs: Number(raw && raw.lastTs) || 0,
+    lastWatts: Number(raw && raw.lastWatts) || 0,
+  };
+  return powerState;
+}
+
+function savePowerState(force) {
+  const s = loadPowerState();
+  const t = Date.now();
+  if (!force && t - powerSavedAt < 30000) return; // 最多 30 秒写一次盘
+  powerSavedAt = t;
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(POWER_FILE, JSON.stringify(s, null, 2), 'utf8');
+  } catch { /* 写失败不影响展示 */ }
+}
+
+/** 估算当前功耗（W）：基础 + CPU 负载 + 磁盘数量。 */
+function estimateWatts(cpuPct, disks) {
+  const cores = os.cpus().length || 1;
+  const cpuW = ((cpuPct === null || cpuPct === undefined ? 30 : cpuPct) / 100) * cores * POWER_CPU_CORE_W;
+  let diskW = 0;
+  for (const d of disks || []) diskW += d.rotational === false ? POWER_SSD_W : POWER_HDD_W;
+  return Math.max(5, Math.round(POWER_BASE_W + cpuW + diskW));
+}
+
+function powerStats(cpuPct, disks) {
+  const s = loadPowerState();
+  const d = new Date();
+  const ts = Date.now();
+  const watts = estimateWatts(cpuPct, disks);
+
+  if (s.date !== dayKey(d)) { s.date = dayKey(d); s.todayKwh = 0; }
+  if (s.month !== monthKey(d)) { s.month = monthKey(d); s.monthKwh = 0; }
+
+  if (s.lastTs > 0) {
+    // 最多补记 10 分钟，避免长时间未访问/关机后一次跳太多
+    const dtSec = Math.max(0, Math.min(600, (ts - s.lastTs) / 1000));
+    const avgW = ((s.lastWatts || watts) + watts) / 2;
+    const kwh = (avgW * dtSec) / 3600 / 1000;
+    s.todayKwh += kwh;
+    s.monthKwh += kwh;
+  }
+  s.lastTs = ts;
+  s.lastWatts = watts;
+  savePowerState(false);
+
+  const daysInMonth = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  const monthCost = s.monthKwh * POWER_PRICE;
+  return {
+    watts,
+    estimated: true, // 无功率传感器，按负载估算
+    price: POWER_PRICE,
+    todayKwh: s.todayKwh,
+    monthKwh: s.monthKwh,
+    todayCost: s.todayKwh * POWER_PRICE,
+    monthCost,
+    monthEstimate: monthCost > 0 ? (monthCost / d.getDate()) * daysInMonth : 0,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* 轻量补充指标：网络延迟 / 连接数 / 累计流量 / 主板温度 / 快照数       */
+/* （重命令用 60 秒缓存，避免每次 2 秒轮询都跑）                        */
+/* ------------------------------------------------------------------ */
+
+const latencyCache = { ts: 0, data: { gateway: null, dns: null, wan: null } };
+const snapshotCache = { ts: 0, count: null };
+
+function parsePingMs(text) {
+  const m = /time[=<]\s*([\d.]+)\s*ms/i.exec(text || '');
+  return m ? Math.round(Number(m[1])) : null;
+}
+
+async function refreshLatency() {
+  if (Date.now() - latencyCache.ts < 60000) return;
+  latencyCache.ts = Date.now();
+  const data = { gateway: null, dns: null, wan: null };
+  try {
+    const route = await run('ip', ['route'], { timeout: 4000 });
+    const gw = (/default via (\S+)/.exec(String(route.stdout || '')) || [])[1];
+    if (gw) {
+      const r = await run('ping', ['-c', '1', '-W', '1', gw], { timeout: 4000 });
+      data.gateway = parsePingMs(`${r.stdout || ''}`);
+    }
+    const start = Date.now();
+    const d = await run('getent', ['hosts', 'www.baidu.com'], { timeout: 4000 });
+    data.dns = d.code === 0 ? Math.min(999, Date.now() - start) : null;
+    const w = await run('ping', ['-c', '1', '-W', '2', '223.5.5.5'], { timeout: 5000 });
+    data.wan = parsePingMs(`${w.stdout || ''}`);
+    latencyCache.data = data;
+  } catch { /* 离线保持旧值 */ }
+}
+
+async function refreshSnapshots() {
+  if (Date.now() - snapshotCache.ts < 60000) return;
+  snapshotCache.ts = Date.now();
+  const bin = findBin('btrfs');
+  if (!bin) { snapshotCache.count = null; return; }
+  try {
+    const r = await run(bin, ['subvolume', 'list', '-a', '/'], { timeout: 8000 });
+    if (r.code !== 0) { snapshotCache.count = null; return; }
+    const lines = String(r.stdout || '').split('\n').filter(Boolean);
+    snapshotCache.count = lines.filter((l) => /snapshot|快照/i.test(l)).length;
+  } catch { snapshotCache.count = null; }
+}
+
+/** 已建立连接数（读 /proc/net/tcp*，不依赖 ss）。 */
+function connectionCount() {
+  let n = 0;
+  for (const file of ['/proc/net/tcp', '/proc/net/tcp6']) {
+    const text = readFile(file, 262144);
+    if (!text) continue;
+    for (const line of text.split('\n').slice(1)) {
+      const parts = line.trim().split(/\s+/);
+      if (parts.length > 3 && parts[3] === '01') n += 1; // 01 = ESTABLISHED
+    }
+  }
+  return n;
+}
+
+/** 主板/机箱温度：优先 acpitz/pch 类 thermal zone。 */
+function boardTemperature() {
+  if (process.platform !== 'linux') return null;
+  try {
+    const base = '/sys/class/thermal';
+    const zones = fs.readdirSync(base).filter((n) => n.startsWith('thermal_zone'));
+    let best = null;
+    for (const z of zones) {
+      const type = readText(path.join(base, z, 'type')).toLowerCase();
+      const raw = Number(readText(path.join(base, z, 'temp')).trim());
+      if (!Number.isFinite(raw) || raw <= 0) continue;
+      const c = Math.round(raw / 1000);
+      if (/acpi|pch|board|soc/.test(type)) return c;
+      if (best === null || c > best) best = c;
+    }
+    return best;
+  } catch {
+    return null;
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* 差分与接口                                                          */
 /* ------------------------------------------------------------------ */
 
@@ -352,6 +525,36 @@ function diffRate(current, prior, key, dt) {
   return Math.round(delta / dt);
 }
 
+/** 仪表盘健康分：根据内存/磁盘/温度/负载快速打分（不等同于体检，仅作一眼概览）。 */
+function healthSummary(mem, disks, cpuTemp, loadAvg, cores) {
+  let score = 100;
+  const issues = [];
+
+  if (mem.percent >= 95) { score -= 15; issues.push('内存接近用满'); }
+  else if (mem.percent >= 85) { score -= 8; issues.push('内存偏高'); }
+
+  const maxDisk = disks.reduce((m, d) => Math.max(m, (d.usage && d.usage.percent) || 0), 0);
+  if (maxDisk >= 95) { score -= 20; issues.push('磁盘空间不足'); }
+  else if (maxDisk >= 85) { score -= 10; issues.push('磁盘空间偏紧'); }
+
+  if (Number.isFinite(cpuTemp)) {
+    if (cpuTemp >= 85) { score -= 15; issues.push('CPU 温度过高'); }
+    else if (cpuTemp >= 75) { score -= 8; issues.push('CPU 温度偏高'); }
+  }
+
+  const l1 = Array.isArray(loadAvg) ? loadAvg[0] : 0;
+  const ratio = cores > 0 ? l1 / cores : 0;
+  if (ratio >= 1.5) { score -= 10; issues.push('系统负载高'); }
+  else if (ratio >= 0.9) { score -= 5; issues.push('负载偏高'); }
+
+  const final = Math.max(0, Math.min(100, Math.round(score)));
+  return {
+    score: final,
+    issues,
+    text: final >= 90 ? '大体健康' : final >= 75 ? '基本正常' : '需要关注',
+  };
+}
+
 async function status() {
   const ts = now();
   const cpu = cpuSnapshot();
@@ -360,6 +563,14 @@ async function status() {
   const disk = diskSnapshot();
   const mountList = mounts();
   const disks = diskList(mountList);
+
+  // 延迟与快照数用 60 秒缓存，后台刷新，不阻塞本次响应
+  refreshLatency().catch(() => {});
+  refreshSnapshots().catch(() => {});
+
+  const cpuTempValue = process.platform === 'linux' ? cpuTemperature() : null;
+  const loadAvg = os.loadavg();
+  const cores = os.cpus().length || 1;
 
   const dt = previous ? Math.max(0.2, (ts - previous.ts) / 1000) : 0;
   const rates = {
@@ -434,15 +645,27 @@ async function status() {
     platform: process.platform,
     hostname: os.hostname(),
     uptime: os.uptime(),
-    load: os.loadavg(),
-    cores: os.cpus().length,
+    load: loadAvg,
+    cores,
+    cpuMhz: (os.cpus()[0] && os.cpus()[0].speed) || 0,
     cpuModel: cpuModel(),
     primaryIp,
     memory: mem,
-    cpuTemp: process.platform === 'linux' ? cpuTemperature() : null,
+    cpuTemp: cpuTempValue,
+    boardTemp: boardTemperature(),
+    snapshots: snapshotCache.count,
+    latency: latencyCache.data,
+    connections: process.platform === 'linux' ? connectionCount() : null,
+    netTotal: Object.entries(net).reduce((acc, [name, v]) => {
+      if (name !== 'lo') { acc.rx += v.rx || 0; acc.tx += v.tx || 0; }
+      return acc;
+    }, { rx: 0, tx: 0 }),
+    health: healthSummary(mem, disks, cpuTempValue, loadAvg, cores),
     fans: process.platform === 'linux' ? fans() : [],
     pools: storagePools(mountList),
     cpu: rates.cpu,
+    // 能耗按负载估算（无功率传感器），全平台可用，便于预览与真机一致
+    power: powerStats(rates.cpu, disks),
     net: rates.net,
     netInterfaces: rates.netInterfaces,
     diskIo: rates.diskIo,

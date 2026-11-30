@@ -206,7 +206,7 @@ function openDeploy(app) {
     }
     const params = buildParams();
 
-    statusBox.replaceChildren(spinner('正在拉取镜像并启动，首次可能需要 1~3 分钟…'));
+    statusBox.replaceChildren(spinner('正在拉取镜像并启动，拉取失败会自动切换国内镜像，首次可能需要 1~3 分钟…'));
     deployBtn.disabled = true;
     try {
       const res = await api('/api/apps/deploy', params);
@@ -216,8 +216,12 @@ function openDeploy(app) {
       } else if (res.consoleUrl) {
         links.push(el('a', { class: 'btn btn-primary', href: res.consoleUrl, target: '_blank', rel: 'noopener', text: '打开管理台' }));
       }
+      const mirrorNote = res.imageHost && res.imageHost !== '官方'
+        ? note(`镜像来源：${res.imageHost}${res.imageHost === '本地' ? '（本机已有缓存）' : '（自动切换国内加速源）'}`, 'info')
+        : null;
       statusBox.replaceChildren(
         note('部署成功，容器已经启动。', 'ok'),
+        mirrorNote,
         ...links,
         res.url ? null : note('该应用没有 Web 界面，请在管理台确认设备或运行状态。', 'info')
       );
