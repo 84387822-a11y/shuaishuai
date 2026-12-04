@@ -444,8 +444,55 @@ function isPrivateHost(host) {
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* 只读接口 TTL 缓存（进程内 Map）+ 同 key 并发去重                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 为「只读、结果相对静态」的查询接口提供进程内 TTL 缓存与并发合并。
+ * 用法：
+ *   const cache = ttlCacheMs('hw', 60_000);
+ *   const data = await cache.memo(key, async () => { ... }, opts);
+ * 行为：
+ *   - 命中且未过期 → 直接返回缓存结果（多请求共享同一对象，只读场景安全）；
+ *   - 同 key 并发请求 → 只执行一次底层 loader，其余等待同一个 Promise；
+ *   - loader 抛错 → 不写入缓存，下次请求重试；
+ *   - opts.refresh=true → 强制回源并刷新缓存（供 ?refresh=1 使用）。
+ */
+function ttlCacheMs(name, ttlMs) {
+  const store = new Map();      // key -> { value, expires }
+  const inflight = new Map();   // key -> Promise（并发去重）
+  return {
+    name,
+    ttlMs,
+    size: () => store.size,
+    clear(key) {
+      if (key === undefined) { store.clear(); inflight.clear(); return; }
+      store.delete(key);
+      inflight.delete(key);
+    },
+    async memo(key, loader, opts = {}) {
+      const hit = store.get(key);
+      if (!opts.refresh && hit && hit.expires > Date.now()) return hit.value;
+      if (inflight.has(key)) return inflight.get(key);
+      const p = (async () => {
+        try {
+          const value = await loader();
+          store.set(key, { value, expires: Date.now() + ttlMs });
+          return value;
+        } finally {
+          inflight.delete(key);
+        }
+      })();
+      inflight.set(key, p);
+      return p;
+    },
+  };
+}
+
 module.exports = {
   HttpError,
+  ttlCacheMs,
   badRequest,
   notFound,
   IS_WIN,

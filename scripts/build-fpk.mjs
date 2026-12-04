@@ -205,13 +205,16 @@ function buildOne(platform, version) {
   const appname = (manifest.match(/^appname\s*=\s*(.+)$/m) || [, 'shuaishuai.nas'])[1].trim();
   const fpkName = `${appname}_${version}_${platform}.fpk`;
   const outFile = path.join(DIST, fpkName);
-  fs.writeFileSync(outFile, tarGz(pkgDir));
+  const outerGz = tarGz(pkgDir);
+  const sha256 = crypto.createHash('sha256').update(outerGz).digest('hex');
+  fs.writeFileSync(outFile, outerGz);
 
   const size = fs.statSync(outFile).size;
   console.log(`[build-fpk] ${fpkName}  ${(size / 1024 / 1024).toFixed(2)} MB`);
   console.log(`[build-fpk]   app.tgz md5 = ${checksum}`);
+  console.log(`[build-fpk]   fpk sha256 = ${sha256}`);
   console.log(`[build-fpk]   平台=${platform}  版本=${version}  文件数=${walkTar(pkgDir).length}`);
-  return outFile;
+  return { outFile, name: fpkName, sha256 };
 }
 
 function main() {
@@ -225,9 +228,14 @@ function main() {
   }
 
   const outputs = platforms.map((p) => buildOne(p, version));
+  // 同时生成 SHA256SUMS.txt，供 fnOS 自动更新做完整性校验、发版时作为资产上传
+  if (outputs.length) {
+    const sums = outputs.map((o) => o.sha256 + '  ' + o.name).join('\n') + '\n';
+    fs.writeFileSync(path.join(DIST, 'SHA256SUMS.txt'), sums, 'ascii');
+  }
   console.log('');
-  for (const file of outputs) {
-    console.log(`安装包：${path.relative(process.cwd(), file)}`);
+  for (const out of outputs) {
+    console.log('安装包：' + path.relative(process.cwd(), out.outFile));
   }
   console.log('安装：fnOS 应用中心 → 手动安装 → 选择 .fpk 文件');
 }

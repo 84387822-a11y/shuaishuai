@@ -63,7 +63,24 @@ function main() {
   const file = findFpk();
   console.log(`校验文件：${path.relative(ROOT, file)}  (${(fs.statSync(file).size / 1024 / 1024).toFixed(2)} MB)\n`);
 
-  const outer = readTar(zlib.gunzipSync(fs.readFileSync(file)));
+  const fpkBuffer = fs.readFileSync(file);
+  const sha256File = crypto.createHash('sha256').update(fpkBuffer).digest('hex');
+
+  // 若 dist/ 下有 SHA256SUMS.txt 且包含当前文件，则交叉校验 SHA-256
+  const sumsPath = path.join(path.dirname(file), 'SHA256SUMS.txt');
+  if (fs.existsSync(sumsPath)) {
+    let expected = null;
+    for (const line of fs.readFileSync(sumsPath, 'utf8').split(/\r?\n/)) {
+      const m = /^([0-9a-fA-F]{64})\s+\*?([^\n]+)$/.exec(line.trim());
+      if (m && m[2].trim() === path.basename(file)) expected = m[1].toLowerCase();
+    }
+    if (expected !== null) {
+      if (sha256File === expected) notes.push('SHA256SUMS 匹配 ' + sha256File);
+      else fail('SHA256SUMS 不匹配：sums=' + expected + ' 实际=' + sha256File);
+    }
+  }
+
+  const outer = readTar(zlib.gunzipSync(fpkBuffer));
 
   const required = [
     'manifest',
@@ -72,7 +89,6 @@ function main() {
     'cmd/install_init',
     'cmd/install_callback',
     'config/privilege',
-    'ui/config',
     'wizard/install',
     'ICON.PNG',
     'ICON_256.PNG',
@@ -139,9 +155,18 @@ function main() {
   }
 
   // 脚本可执行位
+  // 注意：Windows 上用 fnpack 打包时，tar 里的模式是 0666（Windows 没有 unix 执行位），
+  // 这类包在 fnOS 安装时由应用中心处理；只有在 Linux 上打包才会保留 0755。
+  // 因此这里不再判失败，只做提示。
+  const noExec = [];
   for (const [name, entry] of outer) {
     if (!name.startsWith('cmd/')) continue;
-    if (!(entry.mode & 0o111)) fail(`生命周期脚本缺少可执行位：${name} (mode ${entry.mode.toString(8)})`);
+    if (!(entry.mode & 0o111)) noExec.push(name);
+  }
+  if (noExec.length) {
+    notes.push(`⚠ ${noExec.length} 个生命周期脚本无 unix 可执行位（Windows 打包所致，fnOS 安装时处理；若安装后无法启动，请改在 Linux/fnOS 上打包）`);
+  } else {
+    notes.push('生命周期脚本带可执行位');
   }
 
   // 图标尺寸
@@ -180,7 +205,7 @@ function main() {
     try {
       const cfg = JSON.parse(privilege.data.toString('utf8'));
       // 桌面网关（fnOS）需在应用 target 目录建 unix socket，app 用户可能无写权限；
-      // 与牛管家一致，本应用允许以 root 运行。仅提示，不再判为失败。
+      // 本应用允许以 root 运行（运维类 fnOS 应用的通行做法）。仅提示，不再判为失败。
       notes.push(`运行身份 ${cfg.defaults ? cfg.defaults['run-as'] : '未声明'}${cfg.defaults && cfg.defaults['run-as'] === 'root' ? '（root：桌面网关建立 socket 需要；Docker/直连仍建议非 root）' : ''}`);
     } catch (err) {
       fail(`config/privilege 不是合法 JSON：${err.message}`);

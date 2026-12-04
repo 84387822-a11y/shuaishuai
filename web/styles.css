@@ -1411,7 +1411,8 @@ body.modal-open { overflow: hidden; }
     box-shadow: none;
   }
   .sidebar.open { transform: none; box-shadow: var(--shadow-lift); }
-  .sidebar-foot { display: none; }
+  /* 移动端抽屉底部常显「关于与免责 + 版本号」，便于不滚动直接进入关于页 */
+  .sidebar-foot { display: flex; border-top: 1px solid var(--border); padding-top: 12px; margin-top: 4px; }
   .scrim {
     position: fixed; inset: 0; z-index: 40;
     background: rgba(8, 12, 20, 0.5);
@@ -1762,14 +1763,29 @@ body.kiosk .monitor-grid .span-all { grid-column: 1 / -1; }
 /* 行 / 键值 */
 .monitor-grid .np-list { display: grid; gap: 5px; }
 .monitor-grid .np-list-tight { gap: 3px; margin-top: 6px; }
-.monitor-grid .np-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+/* 设备信息：两列网格，长值自动换行不截断；顶部对齐、行距紧凑 */
+.monitor-grid .np-list {
+  display: grid !important;
+  gap: 9px;
+  align-content: start;
+  justify-content: stretch;
+}
+.monitor-grid .np-row {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: start;
+  gap: 6px 12px;
+}
 .monitor-grid .np-label {
   font-size: 10px; letter-spacing: .12em; color: #7086a1;
   text-transform: uppercase; font-weight: 600; white-space: nowrap;
 }
 .monitor-grid .np-value {
   font-size: 12px; color: #dbe6f5; font-weight: 600;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right;
+  text-align: right; min-width: 0;
+  white-space: normal; overflow: visible; text-overflow: clip;
+  overflow-wrap: anywhere; word-break: break-word;
+  line-height: 1.45;
 }
 
 /* 指标行 + 发光细条 */
@@ -1860,8 +1876,22 @@ body.kiosk .monitor-grid .span-all { grid-column: 1 / -1; }
   .monitor-grid { grid-template-columns: minmax(0, 1fr) !important; }
 }
 
-/* 浅色主题下仍保持深色仪表盘（NasPulse 风格是深色） */
-[data-theme="light"] .monitor-grid { background: transparent; }
+/* 浅色主题下仍保持深色仪表盘（NasPulse 风格是深色）：
+   卡片底色 --np-card 固定为深色，因此必须把文字相关变量也锁定为深色主题的浅色字，
+   否则天气小卡/标签会继承浅色主题的深色字，压在深底上看不清。 */
+[data-theme="light"] .monitor-grid {
+  background: transparent;
+  --text: #e7eefb;
+  --text-2: #aab8d0;
+  --muted: #7787a3;
+  --border: rgba(148, 173, 214, 0.14);
+  --border-strong: rgba(148, 173, 214, 0.26);
+  --panel: #0e1522;
+  --panel-2: #0b1322;
+  --panel-solid: #0e1522;
+  --accent-soft: rgba(77, 171, 247, 0.14);
+  color: #e7eefb;
+}
 
 /* ==================================================================
    仪表盘布局（三排）：时间天气 / 设备 / CPU·内存·温度
@@ -2135,3 +2165,265 @@ body.kiosk .dash-add { display: none !important; }
 @media (max-width: 720px) {
   .monitor-grid .np-drives { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 }
+
+/* ==================================================================
+   设计系统 v2 · 扁平简洁（覆盖层，只改样式不改 DOM/功能）
+
+   要点：
+   - 去掉装饰性渐变/发光/重阴影，统一 1px 细边框 + 12px 圆角
+   - 信息分层：大数字 → 明细；数字等宽右对齐
+   - 浅色/深色均衡，浅色为主
+   回退方式：删除本段即可恢复旧样式。
+   ================================================================== */
+
+:root {
+  --bg: #f7f8fa;
+  --bg-soft: #f2f4f7;
+  --panel: #ffffff;
+  --panel-solid: #ffffff;
+  --panel-2: #fafbfc;
+  --line: #e6e8ee;
+  --line-2: #eef0f5;
+  --border: var(--line);
+  --border-strong: #d9dde6;
+  --text: #111827;
+  --text-2: #4b5563;
+  --muted: #8a93a5;
+  --accent: #2563eb;
+  --accent-2: #3b82f6;
+  --accent-soft: #eff4ff;
+  --ok: #16a34a;
+  --warn: #d97706;
+  --danger: #dc2626;
+  --shadow: none;
+  --shadow-sm: none;
+  --shadow-lift: 0 8px 24px rgba(15, 23, 42, 0.1);
+  --grad-accent: #2563eb;
+  --radius: 12px;
+  --radius-lg: 12px;
+}
+
+[data-theme="dark"] {
+  --bg: #0b0f17;
+  --bg-soft: #0e1420;
+  --panel: #121826;
+  --panel-solid: #121826;
+  --panel-2: #151c2b;
+  --line: #1f2937;
+  --line-2: #182030;
+  --border: var(--line);
+  --border-strong: #2a3446;
+  --text: #e5e7eb;
+  --text-2: #a1a9b8;
+  --muted: #6b7280;
+  --accent: #60a5fa;
+  --accent-2: #7dd3fc;
+  --accent-soft: #13233b;
+  --ok: #4ade80;
+  --warn: #fbbf24;
+  --danger: #f87171;
+  --shadow-lift: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+body { background: var(--bg); color: var(--text); }
+
+/* ---------------- 侧栏 ---------------- */
+.sidebar {
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  padding: 16px 10px;
+}
+.brand { padding: 2px 8px 12px; }
+.brand-text strong { font-size: 15px; }
+.brand-text span { font-size: 10.5px; color: var(--muted); letter-spacing: 0.1em; }
+.brand-mark { border-radius: 9px; }
+.nav-group {
+  font-size: 10.5px; color: var(--muted); letter-spacing: 0.12em;
+  padding: 12px 8px 4px; text-transform: none;
+}
+.nav-item {
+  border-radius: 8px; padding: 8px 10px; font-size: 13.5px;
+  color: var(--text-2); gap: 10px;
+}
+.nav-item:hover { background: var(--line-2); color: var(--text); }
+.nav-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.nav-item.active::before { display: none; }
+.nav-tag {
+  font-size: 9.5px; padding: 0 6px; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--muted); background: transparent;
+}
+.sidebar-foot { border-top: 1px solid var(--line); }
+.sysline, .foot-links { font-size: 11px; color: var(--muted); }
+
+/* ---------------- 顶栏 ---------------- */
+.topbar {
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding: 13px 22px;
+}
+.topbar-title h1 { font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
+.topbar-title p { font-size: 12px; color: var(--muted); }
+.pill {
+  font-size: 11.5px; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text-2);
+  box-shadow: none;
+}
+.pill-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 38%, transparent); background: color-mix(in srgb, var(--ok) 9%, transparent); }
+.pill-warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 38%, transparent); background: color-mix(in srgb, var(--warn) 9%, transparent); }
+
+/* ---------------- 卡片 ---------------- */
+.card, .pulse-card, .modal, .panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: none;
+}
+.card { padding: 16px; }
+.card h3 { font-size: 13.5px; font-weight: 650; letter-spacing: 0; }
+.card-desc { font-size: 12px; color: var(--muted); }
+.hero, .apps-hero, .check-top-hero {
+  background: var(--panel) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--radius) !important;
+  box-shadow: none !important;
+}
+
+/* ---------------- 按钮 / 分段 / 输入 ---------------- */
+.btn {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  box-shadow: none;
+}
+.btn:hover { background: var(--line-2); }
+.btn-primary, .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn-primary:hover, .btn.primary:hover { filter: brightness(0.96); }
+.btn-ghost { background: transparent; }
+.btn-danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+.seg, .segmented { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
+.seg button, .segmented button { font-size: 12.5px; padding: 6px 12px; color: var(--text-2); }
+.seg button.active, .segmented button.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.input, .select, textarea.input {
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+  color: var(--text); font-size: 13px; padding: 8px 11px;
+}
+.input:focus, .select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
+
+/* ---------------- 徽标 / 提示 ---------------- */
+.badge {
+  font-size: 11px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--line-2); color: var(--text-2);
+}
+.badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 38%, transparent); background: color-mix(in srgb, var(--ok) 9%, transparent); }
+.badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 38%, transparent); background: color-mix(in srgb, var(--warn) 9%, transparent); }
+.badge.danger, .badge.error { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 38%, transparent); background: color-mix(in srgb, var(--danger) 9%, transparent); }
+.badge.info { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 34%, transparent); background: var(--accent-soft); }
+.note { border-radius: 0 8px 8px 0; border-left: 3px solid var(--accent); background: var(--accent-soft); color: var(--text-2); font-size: 12.5px; padding: 9px 12px; }
+.note.warn { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 9%, transparent); }
+.note.ok { border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 9%, transparent); }
+.note.error { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, transparent); }
+
+/* ---------------- 表格 ---------------- */
+.table th {
+  font-size: 11.5px; font-weight: 500; color: var(--muted);
+  padding: 8px 10px; border-bottom: 1px solid var(--line);
+  background: transparent; text-transform: none; letter-spacing: 0;
+}
+.table td { font-size: 13px; padding: 9px 10px; border-bottom: 1px solid var(--line-2); color: var(--text); }
+.table tbody tr:hover { background: var(--line-2); }
+
+/* ---------------- 统计卡（KPI） ---------------- */
+.stats { gap: 10px; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; box-shadow: none; }
+.stat-value, .stat b { font-size: 24px; font-weight: 680; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.stat-label { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.stat-sub { font-size: 11px; color: var(--muted); opacity: 1; }
+
+/* ---------------- KV / 列表 ---------------- */
+.kv dt { font-size: 12.5px; color: var(--muted); }
+.kv dd, .kv b { color: var(--text); }
+.list li { font-size: 13px; color: var(--text-2); }
+.hint { font-size: 12px; color: var(--muted); }
+
+/* ---------------- 仪表盘：去掉暗黑科技风，回归扁平卡 ---------------- */
+.monitor-grid { --np-card: var(--panel); --np-line: var(--line); gap: 10px; }
+.monitor-grid .pulse-card {
+  background: var(--panel) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--radius) !important;
+  box-shadow: none !important;
+  overflow: hidden;
+}
+.monitor-grid .pulse-card::after { display: none !important; }
+.monitor-grid .pulse-card.clock-card { background: var(--panel) !important; }
+.monitor-grid .pulse-title {
+  font-size: 12.5px !important; font-weight: 600 !important;
+  letter-spacing: 0 !important; text-transform: none !important;
+  color: var(--muted) !important;
+}
+.monitor-grid .pulse-chip,
+.monitor-grid .np-chip {
+  background: var(--line-2) !important; border: 1px solid var(--line) !important;
+  color: var(--text-2) !important; box-shadow: none !important;
+}
+.monitor-grid .clock-time { color: var(--text) !important; letter-spacing: -0.02em; }
+.monitor-grid .clock-date, .monitor-grid .clock-meta, .monitor-grid .clock-wx,
+.monitor-grid .clock-lunar { color: var(--muted) !important; }
+.monitor-grid .np-value { color: var(--text) !important; }
+.monitor-grid .np-label { color: var(--muted) !important; letter-spacing: 0.06em; }
+.monitor-grid .np-val, .monitor-grid .np-big { color: var(--text) !important; }
+.monitor-grid .meter { background: var(--line-2) !important; }
+.monitor-grid .meter > i { background: var(--accent) !important; box-shadow: none !important; }
+.monitor-grid .meter > i.warn { background: var(--warn) !important; }
+.monitor-grid .pulse-dot { box-shadow: none !important; }
+.monitor-grid .forecast-day { border: 1px solid var(--line); border-radius: 10px; }
+.monitor-grid .fd-label, .monitor-grid .fd-cond { color: var(--muted); }
+.monitor-grid .fd-temp { color: var(--text); }
+.monitor-grid .live-dot { box-shadow: none; }
+
+/* 浅色主题下仪表盘使用浅色文字变量（覆盖旧的深色锁定） */
+[data-theme="light"] .monitor-grid {
+  --text: #111827;
+  --text-2: #4b5563;
+  --muted: #8a93a5;
+  --border: #e6e8ee;
+  --border-strong: #d9dde6;
+  --panel: #ffffff;
+  --panel-2: #fafbfc;
+  --panel-solid: #ffffff;
+  color: #111827;
+}
+
+/* ---------------- P1 访问日志大屏 ---------------- */
+.ac-bars {
+  display: flex; align-items: flex-end; gap: 2px; height: 44px;
+  border-bottom: 1px solid var(--line);
+}
+.ac-bars > .ac-bar {
+  flex: 1 1 0; min-width: 2px;
+  background: var(--accent); border-radius: 2px 2px 0 0;
+  opacity: .82; transition: height .25s ease;
+}
+.ac-bars > .ac-bar:hover { opacity: 1; }
+@media (max-width: 560px) {
+  .ac-bars { height: 34px; gap: 1px; }
+}
+@media (max-width: 900px) {
+  .sidebar { background: var(--panel); }
+  .tabbar {
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+    box-shadow: none;
+  }
+  .tab-item { color: var(--muted); font-size: 11px; }
+  .tab-item.active { color: var(--accent); background: transparent; }
+  .topbar { padding: 12px 16px; }
+  .view { padding: 16px; }
+}
+
+/* 长字符串（IPv6 地址、长路径、哈希）在表格/文本里可断行，避免被截断 */
+.wrap-any { overflow-wrap: anywhere; word-break: break-all; }
+.path-wrap { overflow-wrap: anywhere; word-break: break-all; }

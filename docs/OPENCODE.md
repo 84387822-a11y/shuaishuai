@@ -10,7 +10,7 @@
 - 名称：**NAS助手**（`shuaishuai-nas`），面向飞牛 fnOS 的本地 Web 工具箱。
 - 技术栈：后端 Node.js 内置模块（**零第三方依赖**）；前端原生 ES Module（无框架、无构建）。
 - 仓库：`https://github.com/84387822-a11y/shuaishuai-nas`（公开，默认分支 `main`）。
-- 当前版本：**1.0.1**；本地目录：`C:\Users\lenovo\Documents\deepseek-harness\default-workspace\shuaishuai-nas`。
+- 当前版本：**1.0.5**；本地目录：`C:\Users\lenovo\Desktop\shuaishuai-nas-main\shuaishuai-nas-main`。
 
 ## 2. 先读懂结构
 
@@ -47,7 +47,7 @@ node scripts/build-fpk.mjs --platform both   # x86 + arm 一起打包
 npm run release -- --bump patch --changelog "说明本次改动"
 ```
 它自动：升 `package.json` 版本 → 更新 `fpk/manifest` changelog → 打包 x86/arm → 校验。
-然后把 `dist/shuaishuai.nas_<版本>_<arch>.fpk` 上传到 GitHub Release（网页拖拽或 `gh release create ...`）。
+然后把 `dist/shuaishuai_<版本>_<arch>.fpk` 上传到 GitHub Release（网页拖拽或 `gh release create ...`）。
 
 ## 6. 保持底线
 

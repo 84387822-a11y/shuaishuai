@@ -8,7 +8,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 
-const { run, findBin } = require('../lib/util');
+const { run, findBin, ttlCacheMs } = require('../lib/util');
 
 function readFile(file, max = 8192) {
   try {
@@ -141,7 +141,9 @@ async function usbInfo() {
     });
 }
 
-async function overview() {
+const hwOverviewCache = ttlCacheMs('hardware-overview', 60_000);
+
+async function loadOverview() {
   const [mem, board, nics, sensors, usb] = await Promise.all([
     memoryInfo(), boardInfo(), nicInfo(), sensorsInfo(), usbInfo(),
   ]);
@@ -156,6 +158,11 @@ async function overview() {
     sensors,
     usb,
   };
+}
+
+async function overview(ctx) {
+  const refresh = ctx && ctx.query && String(ctx.query.get('refresh') || '') === '1';
+  return hwOverviewCache.memo('overview', () => loadOverview(), { refresh });
 }
 
 module.exports = [

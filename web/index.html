@@ -9,6 +9,20 @@
   <link rel="icon" type="image/png" href="./favicon.png">
   <link rel="apple-touch-icon" href="./logo.png">
   <link rel="stylesheet" href="./styles.css">
+  <script>
+    // 提前应用主题偏好，避免首绘闪白光（后端已加 CSP，允许内联脚本）。
+    (function () {
+      try {
+        var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var t = localStorage.getItem('ss-theme');
+        if (t === 'auto') {
+          if (dark) document.documentElement.setAttribute('data-theme', 'dark');
+        } else if (t) {
+          document.documentElement.setAttribute('data-theme', t);
+        }
+      } catch (e) { /* ignore */ }
+    })();
+  </script>
 </head>
 <body>
   <div class="shell">
@@ -40,7 +54,7 @@
           </div>
         </div>
         <div class="topbar-right">
-          <span class="pill" id="auth-pill">本地运行</span>
+          <span class="pill" id="auth-pill">检测中…</span>
           <button class="icon-btn" id="theme-btn" title="切换主题" aria-label="切换主题">🌙</button>
         </div>
       </header>

@@ -31,7 +31,7 @@
    ```bash
    npm run release -- --bump patch --changelog "本次改动说明"
    ```
-5. 产物 `dist/shuaishuai.nas_<版本>_<arch>.fpk` 交给用户本地测试。
+5. 产物 `dist/shuaishuai_<版本>_<arch>.fpk` 交给用户本地测试。
 6. `git add` 只提交你认领的文件 → `git commit`；**推送到 GitHub 前先问用户**，确认后才 `git push` / 创建 Release。
 
 ## 3. 分支约定（可选，更安全）

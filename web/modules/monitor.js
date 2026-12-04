@@ -1,6 +1,6 @@
 /**
- * 监控仪表盘（NasPulse 风格）：时间、设备、性能、CPU/内存、网络曲线、
- * 存储池、硬盘温度健康、Docker 容器。
+ * 监控仪表盘：时间、设备、性能、CPU/内存、网络曲线、存储池、硬盘温度健康、
+ * Docker 容器。深色科技风视觉样式参考自社区开源作品 NasPulse。
  *
  * 数据来自本机 /proc 与 /sys，Docker 状态单独接口、低频刷新。
  */
@@ -228,6 +228,12 @@ function clockCard(data, date, status, weather) {
   let wx;
   if (weather && weather.enabled && !weather.error && weather.temperature !== null) {
     wx = `${weather.city || ''} ${Math.round(weather.temperature)}° ${weather.condition || ''}`.trim();
+    if (weather.stale) {
+      const t = new Date(weather.staleAt || '');
+      if (!Number.isNaN(t.getTime())) {
+        wx += `（数据 ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}）`;
+      }
+    }
   } else if (weather && weather.error) {
     wx = '天气：' + weather.error;
   } else {
@@ -272,7 +278,7 @@ function dockerCard(state) {
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
-/* 仪表盘卡片（NasPulse 暗黑科技风：英文小标题 + 大数字 + 发光细条）    */
+/* 仪表盘卡片（深色科技风：英文小标题 + 大数字 + 发光细条，样式参考自 NasPulse） */
 /* ------------------------------------------------------------------ */
 
 /** 数值徽章：越高越差。 */
@@ -714,15 +720,38 @@ export async function render(root) {
       weatherBar.textContent = `天气：${weatherState.city || ''} · ${weatherState.error}`;
     } else {
       const temp = weatherState.temperature === null ? '—' : `${Math.round(weatherState.temperature)}°`;
-      weatherBar.textContent = `天气：${weatherState.city || ''} ${temp} ${weatherState.condition || ''}`;
+      let line = `天气：${weatherState.city || ''} ${temp} ${weatherState.condition || ''}`;
+      if (weatherState.stale) {
+        const t = new Date(weatherState.staleAt || '');
+        if (!Number.isNaN(t.getTime())) {
+          line += `（数据 ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}，天气源暂不可达）`;
+        }
+      }
+      weatherBar.textContent = line;
     }
     if (lastData) paint(lastData);
+  }
+
+  let autoLocated = false;
+  async function autoLocate() {
+    try {
+      const w = await api('/api/monitor/weather/locate', {});
+      applyWeather(w);
+      toast((w && w.message) || '已自动识别本机城市', 'ok');
+    } catch (err) {
+      toast((err && err.message) || '自动识别失败，请手动填写城市', 'warn');
+    }
   }
 
   async function loadWeather() {
     try {
       const w = await api('/api/monitor/weather');
       applyWeather(w);
+      // 首次且还没配置城市时，自动识别一次本机城市
+      if (!autoLocated && (!w || !w.enabled)) {
+        autoLocated = true;
+        await autoLocate();
+      }
     } catch {
       weatherBar.textContent = '天气：获取失败';
     }
@@ -790,11 +819,14 @@ export async function render(root) {
     button('刷新', () => { load(false); loadDocker(); loadWeather(); }, { variant: 'ghost' }),
     editBtn,
     button('⛶ 全屏监控', () => enterKiosk(), { variant: 'primary' })));
+  const locateBtn = button('自动识别', () => autoLocate(), { variant: 'ghost' });
+  locateBtn.title = '通过公网 IP 识别城市（会向第三方 IP 定位服务发送你的公网 IP）；失败时退回本机时区推断';
   root.appendChild(el('div', { class: 'pulse-weather-bar' },
     el('span', { class: 'field-label', text: '天气城市' }),
     weatherInput,
     button('保存并刷新', () => saveWeather(), { variant: 'ghost' }),
     button('更新天气', () => loadWeather(), { variant: 'ghost' }),
+    locateBtn,
     weatherBar));
   root.appendChild(addPanel);
   root.appendChild(content);

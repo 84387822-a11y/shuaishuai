@@ -19,6 +19,13 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PKG_FILE = path.join(ROOT, 'package.json');
 const MANIFEST_FILE = path.join(ROOT, 'fpk', 'manifest');
+const ORIG_PKG = fs.readFileSync(PKG_FILE, 'utf8');
+const ORIG_MANIFEST = fs.readFileSync(MANIFEST_FILE, 'utf8');
+function rollback() {
+  fs.writeFileSync(PKG_FILE, ORIG_PKG);
+  fs.writeFileSync(MANIFEST_FILE, ORIG_MANIFEST);
+  console.error('⚠ 已回滚 package.json 与 fpk/manifest 到改动前内容');
+}
 
 const args = process.argv.slice(2);
 function arg(name, fallback = '') {
@@ -33,7 +40,7 @@ const bump = arg('bump', 'patch');
 const changelog = arg('changelog', '');
 const dryRun = flag('dry-run');
 const noBuild = flag('no-build');
-const platforms = arg('platform', 'both');
+const platforms = arg('platform', 'x86');
 
 if (!['patch', 'minor', 'major'].includes(bump)) {
   console.error('--bump 只能是 patch / minor / major');
@@ -93,6 +100,19 @@ if (dryRun) {
   process.exit(0);
 }
 
+// 0. 发版前置门禁：静态检查 + 自测，任一失败即中止（不写文件、不升版本）
+for (const [label, scriptPath] of [
+  ['静态检查', 'scripts/check-all.mjs'],
+  ['自测', 'scripts/selftest.mjs'],
+]) {
+  const res = runNode(scriptPath, []);
+  process.stdout.write(res.output);
+  if (res.status !== 0) {
+    console.error(`✗ ${label}未通过，中止发版（未写入任何文件）`);
+    process.exit(1);
+  }
+}
+
 // 1. package.json（保持原有缩进与换行）
 pkg.version = next;
 fs.writeFileSync(PKG_FILE, JSON.stringify(pkg, null, 2) + '\n');
@@ -121,14 +141,25 @@ const build = runNode('scripts/build-fpk.mjs', ['--platform', platforms]);
 process.stdout.write(build.output);
 if (build.status !== 0) {
   console.error('✗ 打包失败，请检查上面的输出');
+  rollback();
   process.exit(1);
 }
 
 // 4. 校验每个产物
+// 统一命名 appname_<version>_<arch>.fpk，appname 从 fpk/manifest 读取
+const manifestAppname = ((fs.readFileSync(MANIFEST_FILE, 'utf8').match(/^appname\s*=\s*(.+)$/m) || [])[1] || '').trim();
 const files = fs
   .readdirSync(path.join(ROOT, 'dist'))
-  .filter((f) => f.startsWith(`${pkg.name.replace(/-/g, '.')}_${next}`) || f.includes(`_${next}_`))
-  .filter((f) => f.endsWith('.fpk'));
+  .filter((f) => {
+    if (!f.endsWith('.fpk')) return false;
+    const m = /^(.+)_(\d+\.\d+\.\d+)_(x86|arm)\.fpk$/.exec(f);
+    return !!m && m[1] === manifestAppname && m[2] === next;
+  });
+if (!files.length) {
+  console.error('✗ 未找到任何符合 appname_version_arch.fpk 的产物，校验阶段中止');
+  rollback();
+  process.exit(1);
+}
 
 let failed = 0;
 for (const file of files) {
@@ -140,6 +171,7 @@ for (const file of files) {
 console.log('─'.repeat(50));
 if (failed) {
   console.error(`✗ ${failed} 个产物校验失败`);
+  rollback();
   process.exit(1);
 }
 console.log(`✓ 发版完成：v${next}，产物 ${files.length} 个`);

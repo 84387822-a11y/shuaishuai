@@ -49,8 +49,10 @@ if (-not (& $git remote)) {
 & $git push -u origin $Branch
 
 Write-Host '[3/4] 创建 Release…'
+$fpkSums = Join-Path $root "dist\SHA256SUMS.txt"
 $assets = @($fpkX86)
 if (Test-Path $fpkArm) { $assets += $fpkArm }
+if (Test-Path $fpkSums) { $assets += $fpkSums }
 & $gh release create "v$Version" @assets --title "NAS助手 v$Version" --notes-file $notes --repo "$Owner/$Repo"
 
 Write-Host "[4/4] 完成：https://github.com/$Owner/$Repo/releases/tag/v$Version"

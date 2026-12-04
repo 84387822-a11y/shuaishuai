@@ -690,9 +690,11 @@ async function docker() {
 
 const WEATHER_CONFIG = path.join(DATA_DIR, 'weather.json');
 const WEATHER_TTL = 10 * 60 * 1000; // 缓存 10 分钟，避免高频调外部接口
-const WEATHER_TIMEOUT = 12000; // 外网接口连接较慢时也能容忍
+const WEATHER_TIMEOUT = 20000; // 外网接口连接较慢时也能容忍
 const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
-const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
+// 可用 SS_WEATHER_URL / SS_WTTR_URL 指向自建或镜像地址（内网环境排查/加速用）
+const FORECAST_URL = process.env.SS_WEATHER_URL || 'https://api.open-meteo.com/v1/forecast';
+const WTTR_BASE = process.env.SS_WTTR_URL || 'https://wttr.in';
 let weatherCache = { ts: 0, data: null };
 
 /** WMO 天气码 → 中文天气描述。 */
@@ -738,6 +740,30 @@ function saveWeatherConfig(cfg) {
   }
 }
 
+/* 上次成功拉到的天气，用于外网不可达时兜底展示（避免整块变成错误提示） */
+const WEATHER_LAST = path.join(DATA_DIR, 'weather-last.json');
+
+function saveLastWeather(out) {
+  try {
+    fs.writeFileSync(
+      WEATHER_LAST,
+      JSON.stringify({ ...out, fetchedAt: new Date().toISOString() }, null, 2),
+      'utf8'
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+function readLastWeather() {
+  try {
+    const j = JSON.parse(fs.readFileSync(WEATHER_LAST, 'utf8'));
+    return j && typeof j === 'object' ? j : null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchJson(url, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -749,7 +775,8 @@ async function fetchJson(url, timeoutMs) {
     if (!res.ok) throw new Error(`天气服务返回 HTTP ${res.status}`);
     return await res.json();
   } catch (err) {
-    throw new Error('天气服务请求失败');
+    const reason = err && err.name === 'AbortError' ? '请求超时' : (err && err.message ? err.message : '网络错误');
+    throw new Error(`天气服务请求失败（${reason}）`);
   } finally {
     clearTimeout(timer);
   }
@@ -781,7 +808,7 @@ function wwoInfo(code) {
 
 /** 备用源：wttr.in（按经纬度取，避免城市名歧义）。 */
 async function fetchWttr(config) {
-  const url = `https://wttr.in/${config.latitude},${config.longitude}?format=j1`;
+  const url = `${WTTR_BASE}/${config.latitude},${config.longitude}?format=j1`;
   const j = await fetchJson(url, WEATHER_TIMEOUT);
   const c = (j.current_condition && j.current_condition[0]) || {};
   const cur = wwoInfo(c.weatherCode);
@@ -851,6 +878,130 @@ function toWeatherOut(forecast, city) {
   };
 }
 
+/* ---------------- 第三备用源：中国天气网（国内域名，通常可达） ---------------- */
+
+const WCN_SEARCH = 'http://toy1.weather.com.cn/search';
+const WCN_SK = 'http://d1.weather.com.cn/sk_2d';
+const WCN_DZ = 'http://d1.weather.com.cn/dingzhi';
+
+/** 中文天气描述 → WMO 码（供前端图标使用）。 */
+function wmoFromText(t) {
+  const s = String(t || '');
+  if (/雷/.test(s)) return 95;
+  if (/雪/.test(s)) return 71;
+  if (/雨/.test(s)) return 61;
+  if (/雾|霾|沙|尘/.test(s)) return 45;
+  if (/阴/.test(s)) return 3;
+  if (/多云/.test(s)) return 2;
+  if (/晴/.test(s)) return 0;
+  return 3;
+}
+
+async function fetchText(url, timeoutMs, referer) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const headers = { Accept: '*/*', 'User-Agent': 'Mozilla/5.0 (compatible; ShuaiShuaiNAS/1.0)' };
+    if (referer) headers.Referer = referer;
+    const res = await fetch(url, { signal: controller.signal, headers });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.text();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function numOrNull(v) {
+  const n = Number(String(v == null ? '' : v).replace(/[^\d.-]/g, ''));
+  return Number.isFinite(n) ? n : null;
+}
+
+async function fetchWcn(config) {
+  const city = String(config.city || '').replace(/\s+/g, '');
+  if (!city) throw new Error('缺少城市名');
+
+  // 1) 城市代码：优先用已缓存的，避免每次都打搜索接口（该接口易被限流）
+  let code = String(config.wcnCode || '').trim();
+  if (!code) {
+    const st = await fetchText(`${WCN_SEARCH}?cityname=${encodeURIComponent(city)}`, WEATHER_TIMEOUT, 'http://www.weather.com.cn/');
+    const a = st.indexOf('[');
+    const b = st.lastIndexOf(']');
+    if (a < 0 || b < 0) throw new Error('城市代码查询失败（接口返回异常或限流）');
+    let list = [];
+    try { list = JSON.parse(st.slice(a, b + 1)); } catch { list = []; }
+    if (!list.length) throw new Error('城市代码查询失败（未找到该城市，或接口限流，可稍后重试）');
+    code = String(list[0].ref || '').split('~')[0];
+    if (!code) throw new Error('未匹配到城市代码');
+    // 记住代码，后续直接复用
+    try { saveWeatherConfig({ ...config, wcnCode: code }); } catch { /* ignore */ }
+  }
+
+  // 2) 实况
+  const skText = await fetchText(`${WCN_SK}/${code}.html?_=${Date.now()}`, WEATHER_TIMEOUT, 'http://www.weather.com.cn/');
+  const s1 = skText.indexOf('{');
+  const s2 = skText.lastIndexOf('}');
+  if (s1 < 0 || s2 < 0) throw new Error('实况数据解析失败');
+  const sk = JSON.parse(skText.slice(s1, s2 + 1));
+
+  // 3) 今天的高低温（可选）
+  let days = [];
+  try {
+    const dzText = await fetchText(`${WCN_DZ}/${code}.html?_=${Date.now()}`, WEATHER_TIMEOUT, 'http://www.weather.com.cn/');
+    const m = /\{"weatherinfo":\s*(\{[^{}]*\})\}/.exec(dzText);
+    if (m) {
+      const dz = JSON.parse(m[1]);
+      days = [{
+        date: '',
+        condition: wmoText(wmoFromText(dz.weather)),
+        code: wmoFromText(dz.weather),
+        tempMax: numOrNull(dz.temp),
+        tempMin: numOrNull(dz.tempn),
+      }];
+    }
+  } catch {
+    /* 拿不到今天预报也能只看实况 */
+  }
+
+  const cond = String(sk.weather || '').trim();
+  return {
+    city: config.city,
+    condition: cond || '未知',
+    code: wmoFromText(cond),
+    temperature: numOrNull(sk.temp) === null ? null : Math.round(numOrNull(sk.temp)),
+    feelsLike: null,
+    humidity: numOrNull(String(sk.SD || '').replace('%', '')),
+    windSpeed: null,
+    unit: '°C',
+    days,
+    extra: {
+      aqi: sk.aqi || '',
+      wind: `${sk.WD || ''} ${sk.WS || ''}`.trim(),
+    },
+  };
+}
+
+/** 天气源自检：逐个探测可达性，便于在 NAS 上定位网络问题。 */
+async function weatherDiag() {
+  const cfg = loadWeatherConfig() || { city: '上海', latitude: 31.2304, longitude: 121.4737 };
+  const results = [];
+  async function probe(name, fn) {
+    const t0 = Date.now();
+    try {
+      await fn();
+      results.push({ name, ok: true, ms: Date.now() - t0 });
+    } catch (err) {
+      results.push({ name, ok: false, ms: Date.now() - t0, error: (err && err.message) || String(err) });
+    }
+  }
+  await probe('open-meteo', () => fetchJson(
+    `${FORECAST_URL}?latitude=${cfg.latitude}&longitude=${cfg.longitude}&current=temperature_2m`,
+    12000
+  ));
+  await probe('wttr.in', () => fetchJson(`${WTTR_BASE}/${cfg.latitude},${cfg.longitude}?format=j1`, 12000));
+  await probe('weather.com.cn', () => fetchWcn(cfg));
+  return { city: cfg.city, results };
+}
+
 async function weatherStatus(ctx, saveCity) {
   // 保存城市：先地理编码得到经纬度，再立即拉一次天气
   if (saveCity !== undefined && saveCity !== null && saveCity !== '') {
@@ -894,9 +1045,14 @@ async function loadWeather(cfg) {
     try {
       const out = await fetchWttr(config);
       weatherCache = { ts: Date.now(), data: out };
+      saveLastWeather(out);
       return { ...out, source: 'wttr' };
-    } catch {
-      return { error: '天气获取失败（wttr.in 不可达，请检查外网）', cached: Date.now() - weatherCache.ts };
+    } catch (err) {
+      const last = readLastWeather();
+      if (last) {
+        return { ...last, enabled: true, stale: true, staleAt: last.fetchedAt || '', error: '', source: 'stale' };
+      }
+      return { error: `天气获取失败（wttr.in 不可达：${err.message}）`, cached: Date.now() - weatherCache.ts };
     }
   }
 
@@ -909,24 +1065,174 @@ async function loadWeather(cfg) {
     const forecast = await fetchJson(url, WEATHER_TIMEOUT);
     const out = toWeatherOut(forecast, config.city);
     weatherCache = { ts: Date.now(), data: out };
+    saveLastWeather(out);
     return { ...out, source: 'fresh' };
   } catch (err) {
     // 备用源：wttr.in（国内网络通常可访问）
     try {
       const out = await fetchWttr(config);
       weatherCache = { ts: Date.now(), data: out };
+      saveLastWeather(out);
       return { ...out, source: 'wttr' };
     } catch (err2) {
+      // 第三备用源：中国天气网（国内域名，通常可达）
+      let err3;
+      try {
+        const out = await fetchWcn(config);
+        weatherCache = { ts: Date.now(), data: out };
+        saveLastWeather(out);
+        return { ...out, source: 'wcn' };
+      } catch (e3) {
+        err3 = e3;
+      }
+      // 三个源都不可达：退回上次成功数据，避免整块变成错误提示
+      const last = readLastWeather();
+      if (last) {
+        return {
+          ...last,
+          enabled: true,
+          stale: true,
+          staleAt: last.fetchedAt || '',
+          error: '',
+          source: 'stale',
+        };
+      }
       return {
-        error: '天气获取失败（Open-Meteo 与备用源 wttr.in 均不可达，请检查外网）',
+        error: `天气获取失败（三个源均不可达：${err.message} / ${err2.message} / ${err3.message}）`,
         cached: Date.now() - weatherCache.ts,
       };
     }
   }
 }
 
+/* ---------------- 自动识别本机城市 ---------------- */
+
+// 时区 → 代表城市（离线兜底；IP 定位失败时才用，精度有限）
+const TZ_CITY = {
+  'Asia/Shanghai': { city: '上海', latitude: 31.2304, longitude: 121.4737 },
+  'Asia/Chongqing': { city: '重庆', latitude: 29.5630, longitude: 106.5516 },
+  'Asia/Harbin': { city: '哈尔滨', latitude: 45.8038, longitude: 126.5340 },
+  'Asia/Urumqi': { city: '乌鲁木齐', latitude: 43.8256, longitude: 87.6168 },
+  'Asia/Hong_Kong': { city: '香港', latitude: 22.3193, longitude: 114.1694 },
+  'Asia/Macau': { city: '澳门', latitude: 22.1987, longitude: 113.5439 },
+  'Asia/Taipei': { city: '台北', latitude: 25.0330, longitude: 121.5654 },
+  'Asia/Tokyo': { city: '东京', latitude: 35.6762, longitude: 139.6503 },
+  'Asia/Seoul': { city: '首尔', latitude: 37.5665, longitude: 126.9780 },
+  'Asia/Singapore': { city: '新加坡', latitude: 1.3521, longitude: 103.8198 },
+  'Europe/London': { city: '伦敦', latitude: 51.5074, longitude: -0.1278 },
+  'Europe/Berlin': { city: '柏林', latitude: 52.5200, longitude: 13.4050 },
+  'Europe/Paris': { city: '巴黎', latitude: 48.8566, longitude: 2.3522 },
+  'America/New_York': { city: '纽约', latitude: 40.7128, longitude: -74.0060 },
+  'America/Los_Angeles': { city: '洛杉矶', latitude: 34.0522, longitude: -118.2437 },
+  'Australia/Sydney': { city: '悉尼', latitude: -33.8688, longitude: 151.2093 },
+};
+
+function timezoneCityHint() {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    const hit = TZ_CITY[tz];
+    return hit ? { ...hit, source: 'timezone', timezone: tz } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 公网 IP 定位源（按顺序尝试，任一成功即返回；均超时/失败则退回时区推断）。 */
+const GEO_IP_SOURCES = [
+  async () => {
+    const j = await fetchJson('https://ipapi.co/json/', 6000);
+    if (!j || !j.city) return null;
+    return {
+      city: j.city,
+      region: j.region || '',
+      country: j.country_code || '',
+      latitude: Number(j.latitude),
+      longitude: Number(j.longitude),
+    };
+  },
+  async () => {
+    const j = await fetchJson(
+      'http://ip-api.com/json/?lang=zh-CN&fields=status,countryCode,regionName,city,lat,lon',
+      6000
+    );
+    if (!j || j.status !== 'success' || !j.city) return null;
+    return {
+      city: j.city,
+      region: j.regionName || '',
+      country: j.countryCode || '',
+      latitude: Number(j.lat),
+      longitude: Number(j.lon),
+    };
+  },
+  async () => {
+    const j = await fetchJson('https://ipinfo.io/json', 6000);
+    if (!j || !j.city) return null;
+    const loc = String(j.loc || '').split(',');
+    return {
+      city: j.city,
+      region: j.region || '',
+      country: j.country || '',
+      latitude: Number(loc[0]),
+      longitude: Number(loc[1]),
+    };
+  },
+];
+
+/**
+ * 自动识别本机城市并保存。
+ * ?offline=1 或 SS_GEO_DISABLE=1 时跳过公网 IP 定位，只用本机时区推断。
+ */
+async function locateWeather(ctx) {
+  const offline = ctx && ctx.query && String(ctx.query.get('offline') || '') === '1';
+  const disabled = String(process.env.SS_GEO_DISABLE || '') === '1';
+  let found = null;
+
+  if (!offline && !disabled) {
+    for (const load of GEO_IP_SOURCES) {
+      try {
+        const hit = await load();
+        if (hit && Number.isFinite(hit.latitude) && Number.isFinite(hit.longitude)) {
+          found = { ...hit, source: 'ip' };
+          break;
+        }
+      } catch {
+        /* 换下一个源 */
+      }
+    }
+  }
+
+  if (!found) found = timezoneCityHint();
+  if (!found) {
+    throw new HttpError(502, '自动识别失败：公网 IP 定位与本机时区推断都不可用，请手动填写城市');
+  }
+
+  const cfg = {
+    city: found.city,
+    country: found.country || '',
+    latitude: found.latitude,
+    longitude: found.longitude,
+    locatedFrom: found.source,
+    locatedAt: new Date().toISOString(),
+  };
+  saveWeatherConfig(cfg);
+  weatherCache = { ts: 0, data: null };
+  return {
+    located: true,
+    locatedSource: found.source,
+    timezone: found.timezone || '',
+    region: found.region || '',
+    message:
+      found.source === 'ip'
+        ? `已通过公网 IP 识别为 ${cfg.city}`
+        : `已按本机时区（${found.timezone || '本地'}）推断为 ${cfg.city}，可在输入框改成更近的城市`,
+    ...(await loadWeather(cfg)),
+  };
+}
+
 module.exports = [
   ['GET', '/api/monitor', status],
+  ['POST', '/api/monitor/weather/locate', locateWeather],
+  ['GET', '/api/monitor/weather/diag', weatherDiag],
   ['GET', '/api/monitor/docker', docker],
   ['GET', '/api/monitor/weather', weatherStatus],
   ['POST', '/api/monitor/weather', (ctx) => weatherStatus(ctx, ctx.body && ctx.body.city)],

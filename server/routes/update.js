@@ -7,6 +7,7 @@
 
 const path = require('node:path');
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 
 const { HttpError, findBin, DATA_DIR } = require('../lib/util');
@@ -192,6 +193,44 @@ function logTail(max = 2000) {
   }
 }
 
+/** 读取官方发布里的 SHA256SUMS.txt（优先直连 GitHub，不通时走镜像作为传输备份）。 */
+async function fetchChecksum(version) {
+  const v = normalize(version);
+  const direct = 'https://github.com/' + OWNER + '/' + REPO + '/releases/download/v' + v + '/SHA256SUMS.txt';
+  const sources = [direct, 'https://ghproxy.net/' + direct, 'https://ghfast.top/' + direct];
+  let lastErr = '';
+  for (const target of sources) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch(target, {
+        signal: controller.signal,
+        headers: { 'User-Agent': 'ShuaiShuaiNAS-Updater/1.0' },
+        redirect: 'follow',
+      });
+      if (!res.ok) {
+        lastErr = 'HTTP ' + res.status;
+        continue;
+      }
+      return await res.text();
+    } catch (err) {
+      lastErr = err && err.name === 'AbortError' ? '请求超时' : (err.message || '网络错误');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new HttpError(502, '无法获取官方校验和（SHA256SUMS.txt）：' + (lastErr || '未知错误'));
+}
+
+/** 从 SHA256SUMS.txt 文本里查某个文件的 sha256；找不到返回 null。 */
+function expectedSha256(text, fileName) {
+  for (const line of String(text || '').split(/\r?\n/)) {
+    const m = /^([0-9a-fA-F]{64})\s+\*?([^\n]+)$/.exec(line.trim());
+    if (m && m[2].trim() === fileName) return m[1].toLowerCase();
+  }
+  return null;
+}
+
 async function downloadFpk(version) {
   fs.mkdirSync(UPDATE_DIR, { recursive: true });
   const file = path.join(UPDATE_DIR, `shuaishuai_${normalize(version)}_${platformTag()}.fpk`);
@@ -222,8 +261,18 @@ async function downloadFpk(version) {
         lastErr = '下载到的是网页而不是安装包';
         continue;
       }
+      // 完整性校验：用官方发布里的 SHA256SUMS 校验包 SHA-256，
+      // 防止镜像投毒或传输损坏；校验不过则中止自动更新（宁可手动装）。
+      const expectHash = expectedSha256(await fetchChecksum(version), path.basename(file));
+      if (!expectHash) {
+        throw new HttpError(502, '发布里缺少 ' + path.basename(file) + ' 的校验记录，为避免安装被篡改的包，已中止自动更新，请到 Releases 手动安装。');
+      }
+      const actualHash = crypto.createHash('sha256').update(buf).digest('hex');
+      if (actualHash !== expectHash) {
+        throw new HttpError(502, '包校验失败（SHA256 不匹配）。已中止自动更新，请到 Releases 手动安装。');
+      }
       fs.writeFileSync(file, buf);
-      return { file, url: target, size: buf.length };
+      return { file, url: target, size: buf.length, sha256: actualHash };
     } catch (err) {
       lastErr = err && err.name === 'AbortError' ? '下载超时' : (err.message || '网络错误');
     } finally {
@@ -238,20 +287,10 @@ async function downloadFpk(version) {
 function spawnInstall(file) {
   const bin = findBin('appcenter-cli');
   if (!bin) {
-    throw new HttpError(501, `本机没有 appcenter-cli，无法自动安装。安装包已下载到 ${file}，可在 fnOS 应用中心手动安装。`);
+    throw new HttpError(501, '本机没有 appcenter-cli，无法自动安装。安装包已下载到 ' + file + '，可在 fnOS 应用中心手动安装。');
   }
   fs.mkdirSync(UPDATE_DIR, { recursive: true });
   fs.writeFileSync(UPDATE_LOG, '', 'utf8');
-
-  // 等 2 秒再装，先让本次 HTTP 响应返回；输出全部写到日志
-  const script = [
-    'sleep 2',
-    `"${bin}" install-fpk "${file}" >> "${UPDATE_LOG}" 2>&1`,
-    `echo "EXIT:$?" >> "${UPDATE_LOG}"`,
-  ].join('; ');
-
-  const child = spawn('/bin/sh', ['-c', script], { detached: true, stdio: 'ignore' });
-  child.unref();
 
   fs.writeFileSync(UPDATE_STATE, JSON.stringify({
     started_at: new Date().toISOString(),
@@ -259,6 +298,28 @@ function spawnInstall(file) {
     from_version: currentVersion(),
     log: UPDATE_LOG,
   }, null, 2), 'utf8');
+
+  // 等 2 秒再装，先让本次 HTTP 响应返回。
+  // 直接以数组参数执行 appcenter-cli（不经过 shell，去掉命令注入面），
+  // 并把 stdout/stderr 重定向到日志；退出码由 exit 事件补写 EXIT:code。
+  const fd = fs.openSync(UPDATE_LOG, 'a');
+  const timer = setTimeout(() => {
+    let child;
+    try {
+      child = spawn(bin, ['install-fpk', file], { detached: true, stdio: ['ignore', fd, fd] });
+    } catch (err) {
+      try { fs.appendFileSync(UPDATE_LOG, 'EXIT:-1\n', 'utf8'); } catch (e) {}
+      return;
+    }
+    child.unref();
+    child.on('error', () => {
+      try { fs.appendFileSync(UPDATE_LOG, 'EXIT:-1\n', 'utf8'); } catch (e) {}
+    });
+    child.on('exit', (code) => {
+      try { fs.appendFileSync(UPDATE_LOG, 'EXIT:' + (code == null ? '?' : code) + '\n', 'utf8'); } catch (e) {}
+    });
+  }, 2000);
+  timer.unref();
 }
 
 async function install(ctx) {

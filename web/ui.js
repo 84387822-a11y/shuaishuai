@@ -237,7 +237,7 @@ export function stats(items) {
 
 export function list(items, opts = {}) {
   return el('ul', { class: 'list ' + (opts.class || '') }, ...items.map((i) =>
-    el('li', {}, typeof i === 'string' ? i : i)
+    el('li', {}, i)
   ));
 }
 
@@ -269,11 +269,33 @@ export function resolveApp(path) {
   return APP_BASE + path;
 }
 
-export async function api(path, body) {
-  const init = body === undefined
-    ? {}
-    : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-  const res = await fetch(resolveApp(path), init);
+export async function api(path, body, opts = {}) {
+  // 给请求加超时与可取消（用于轮询接口传外部 AbortController）
+  const timeout = opts.timeout || 20000;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeout);
+  const onExternalAbort = () => ctrl.abort();
+  if (opts.signal) {
+    if (opts.signal.aborted) ctrl.abort();
+    else opts.signal.addEventListener('abort', onExternalAbort);
+  }
+  const hasBody = body !== undefined;
+  const init = { method: hasBody ? 'POST' : 'GET', signal: ctrl.signal };
+  if (hasBody) {
+    init.headers = { 'Content-Type': 'application/json', 'X-SS-CSRF': '1' };
+    init.body = JSON.stringify(body);
+  }
+  let res;
+  try {
+    res = await fetch(resolveApp(path), init);
+  } catch (err) {
+    if (opts.signal && opts.signal.aborted) throw new Error('请求已取消');
+    if (ctrl.signal.aborted) throw new Error('请求超时，请重试');
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    if (opts.signal) opts.signal.removeEventListener('abort', onExternalAbort);
+  }
   let payload = null;
   try {
     payload = await res.json();
@@ -297,7 +319,7 @@ export async function api(path, body) {
 export async function apiDownload(path, body, fallbackName = 'download.txt') {
   const res = await fetch(resolveApp(path), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'X-SS-CSRF': '1' },
     body: JSON.stringify(body || {}),
   });
   if (!res.ok) {

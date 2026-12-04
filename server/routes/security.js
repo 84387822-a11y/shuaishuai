@@ -136,7 +136,9 @@ async function checkPorts() {
     const port = portMatch ? Number(portMatch[1]) : 0;
     const exposed = /^(0\.0\.0\.0|\*|\[::\]|::):/.test(local);
     listening.push({ proto, local, port, proc, exposed });
-    if (risky.length < 10 && exposed && HIGH_RISK_PORTS[port]) {
+    // 同一端口可能同时监听 IPv4/IPv6，按端口去重后再计数
+    if (exposed && HIGH_RISK_PORTS[port] && risky.length < 10
+        && !risky.some((x) => x.port === port)) {
       risky.push({ port, proc, hint: HIGH_RISK_PORTS[port] });
     }
   }

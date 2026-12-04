@@ -10,7 +10,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { str, badRequest, run, findBin, HttpError } = require('../lib/util');
+const { str, badRequest, run, findBin, HttpError, ttlCacheMs } = require('../lib/util');
 
 const SYS_BLOCK = '/sys/block';
 const SMARTCTL_TIMEOUT = 8000;
@@ -476,7 +476,9 @@ async function readMounts() {
 /* 接口                                                                */
 /* ------------------------------------------------------------------ */
 
-async function overview() {
+const smartOverviewCache = ttlCacheMs('smart-overview', 30_000);
+
+async function loadOverview() {
   const platform = process.platform;
   const smartctlBin = findBin('smartctl');
 
@@ -540,6 +542,11 @@ async function overview() {
     disks,
     mounts,
   };
+}
+
+async function overview(ctx) {
+  const refresh = ctx && ctx.query && String(ctx.query.get('refresh') || '') === '1';
+  return smartOverviewCache.memo('overview', () => loadOverview(), { refresh });
 }
 
 async function detail(ctx) {

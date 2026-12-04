@@ -16,6 +16,8 @@ const ICONS = {
   checkup: '<path d="M9 3h6v3H9z"/><path d="M5 6h14v15H5z"/><path d="m8.5 13 2.2 2.2L16 10"/>',
   cleanup: '<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/>',
   procs: '<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/>',
+  ports: '<rect x="3" y="8" width="6" height="8" rx="1.5"/><rect x="15" y="8" width="6" height="8" rx="1.5"/><path d="M9 12h6"/>',
+  access: '<path d="M3 5h18v14H3z"/><path d="m8 12 3-3 2 2 3-4"/>',
   docker: '<path d="M3 13h13a5 5 0 0 0 5-5V7"/><path d="M3 13v3a3 3 0 0 0 3 3h7a6 6 0 0 0 6-6"/><path d="M6 10h2v3H6zM10 10h2v3h-2zM14 10h2v3h-2z"/>',
   netdiag: '<path d="M3 12h4l2-5 3 10 2-5h7"/>',
   security: '<path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z"/><path d="m9 12 2 2 4-4"/>',
@@ -39,6 +41,8 @@ const MODULES = [
   { id: 'netdiag', name: '网络诊断', desc: '连通性、带宽测速、流量、路由追踪、局域网设备', tag: '新', group: '运维' },
   { id: 'security', name: '安全防护', desc: 'SSH、账号、对外端口、防火墙与失败登录检查', tag: '新', group: '运维' },
   { id: 'procs', name: '服务进程', desc: '进程占用、失败服务、监听端口', tag: '新', group: '运维' },
+  { id: 'ports', name: '端口占用', desc: '监听端口、归属进程与对外暴露', tag: '新', group: '运维' },
+  { id: 'access', name: '访问日志', desc: '访问统计、请求明细与可视化大屏', tag: '新', group: '运维' },
   { id: 'docker', name: 'Docker', desc: '容器启停、镜像清单、容器日志', tag: '新', group: '运维' },
   { id: 'storage', name: '硬盘存储', desc: '磁盘型号、温度、SMART 与分区占用', tag: '新', group: '运维' },
   { id: 'filemgr', name: '文件管理', desc: '卷用量、空间构成、目录浏览与大文件排行', tag: '新', group: '运维' },
@@ -57,6 +61,10 @@ const pageTitle = document.getElementById('page-title');
 const pageDesc = document.getElementById('page-desc');
 
 let systemInfo = null;
+// 路由并发令牌：切换路由时递增；旧路由的异步完成即使先返回也会被丢弃，避免串页
+let routeToken = 0;
+// 当前模块的清理函数：路由切换前先调用（停轮询 timer 等），避免跨页泄漏
+let activeCleanup = null;
 
 function renderNav(activeId) {
   // 按 group 分组渲染（运维 / 系统），保持同一分组内顺序
@@ -134,17 +142,24 @@ async function bootSystem() {
       `${systemInfo.host.hostname} · 授权目录 ${ok}/${roots.length}`;
     document.getElementById('ver-line').textContent = 'v' + systemInfo.app.version;
     const pill = document.getElementById('auth-pill');
-    pill.textContent = systemInfo.authEnabled ? '已启用访问密码' : '内网模式';
+    // 这里显示的是「是否设置了访问密码」，不是内网/外网位置，避免误读
+    pill.textContent = systemInfo.authEnabled ? '已设访问密码' : '未设访问密码';
     pill.classList.add(systemInfo.authEnabled ? 'pill-ok' : 'pill-warn');
     pill.title = systemInfo.authEnabled
       ? '已通过 SS_PASSWORD 启用登录保护'
-      : '未设置 SS_PASSWORD，请勿直接暴露到公网';
+      : '未设置 SS_PASSWORD：任何能访问到本机的人都能打开。若映射到公网，请务必设置访问密码';
   } catch (err) {
     document.getElementById('sysline').textContent = '系统信息读取失败：' + err.message;
   }
 }
 
 async function route() {
+  // 切路由前先清理上一个模块（停定时器/轮询），避免跨页泄漏
+  if (activeCleanup) {
+    try { activeCleanup(); } catch { /* ignore */ }
+    activeCleanup = null;
+  }
+
   // 手机端默认进「首页」仪表盘；桌面端仍默认应用中心；用户设置过默认首页则优先
   const mobile = window.matchMedia('(max-width: 900px)').matches;
   const fallback = mobile ? 'monitor' : 'apps';
@@ -154,15 +169,27 @@ async function route() {
   pageDesc.textContent = mod.desc;
   document.title = `${mod.name} · NAS助手`;
 
+  const token = ++routeToken;
+  const prevScroll = view.scrollTop;
+
   view.replaceChildren(el('div', { class: 'loading' }, el('span', { class: 'spinner' }), el('span', { text: '加载中…' })));
 
   try {
     const module = await import(`./modules/${mod.id}.js`);
+    if (token !== routeToken) return;
+    // 渲染前清空「加载中」占位；部分模块（如 monitor）用 appendChild 追加内容，
+    // 不清空会把占位一直留在页面顶部。
     view.replaceChildren();
-    const scrollTop = view.scrollTop;
     await module.render(view, { system: systemInfo });
-    view.scrollTop = scrollTop;
+    if (token !== routeToken) return;
+    // 记录本模块清理钩子（停轮询等），下次切路由时调用
+    activeCleanup = typeof module._dispose === 'function' ? () => module._dispose() : null;
+    requestAnimationFrame(() => {
+      if (token !== routeToken) return;
+      view.scrollTop = prevScroll;
+    });
   } catch (err) {
+    if (token !== routeToken) return;
     console.error(err);
     view.replaceChildren(
       el('div', { class: 'card' },

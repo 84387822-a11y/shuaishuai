@@ -14,9 +14,10 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { HttpError, allowedRoots, DATA_DIR, ROOTS } = require('./lib/util');
+const { HttpError, allowedRoots, DATA_DIR, ROOTS, int } = require('./lib/util');
 const auth = require('./lib/auth');
 const logger = require('./lib/logger');
+const access = require('./lib/access-log');
 const routes = require('./routes');
 
 const PKG = require('../package.json');
@@ -178,6 +179,8 @@ function serveStatic(req, res, pathname) {
         'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'same-origin',
+        'Content-Security-Policy':
+          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;",
       });
       if (req.method === 'HEAD') return res.end();
       return res.end(body);
@@ -205,6 +208,40 @@ function matchRoute(method, pathname) {
 }
 
 async function handleApi(req, res, pathname, query) {
+  // CSRF 防护：/api/* 写操作优先校验自定义头 X-SS-CSRF（跨站请求无法静默携带自定义头，
+  // 且不受反向代理/桌面网关下 Origin 与 Host 不一致的影响）。
+  // 无该头时回退到 Origin/Host 同源校验，拦截传统表单跨站提交。
+  // CSRF 防护（多层，按可信度排序）：
+  //  1) 自定义头 X-SS-CSRF:1 —— 跨站请求无法静默携带自定义头，最可靠；
+  //  2) 浏览器 Sec-Fetch-Site：same-origin / same-site / none 放行，cross-site 拦截；
+  //     反代、域名、外网访问下都比 Origin/Host 对比可靠；
+  //  3) 桌面网关（fnOS 内嵌）放行——请求只经 fnOS 桌面会话可达；
+  //  4) 以上都没有时，才用 Origin 与 Host 对比兜底。
+  const gatewayMode = Boolean(BASE_PREFIX) || SOCKET_LIST.length > 0;
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    const csrfHeader = String(req.headers['x-ss-csrf'] || '') === '1';
+    const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+    const sameSiteOk = site === 'same-origin' || site === 'same-site' || site === 'none';
+    const crossSite = site === 'cross-site';
+    if (!csrfHeader && !sameSiteOk && !gatewayMode) {
+      if (crossSite) {
+        return sendJson(res, 403, { ok: false, error: '跨站请求被拒绝' });
+      }
+      const origin = req.headers.origin;
+      const host = req.headers.host;
+      if (origin && host) {
+        let parsed = null;
+        try {
+          parsed = new URL(origin);
+        } catch {
+          parsed = null;
+        }
+        if (parsed && (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.host !== host) {
+          return sendJson(res, 403, { ok: false, error: '跨站请求被拒绝' });
+        }
+      }
+    }
+  }
   // 登录相关接口不要求已登录
   if (pathname === '/api/login' && req.method === 'POST') {
     const body = await readBody(req);
@@ -281,9 +318,28 @@ function handleRequest(req, res) {
     if (process.env.SS_LOG !== '0') {
       console.log(`${req.method} ${url.pathname} ${res.statusCode} ${ms}ms`);
     }
-    // 只记录 API 请求，避免静态资源把日志刷屏
-    if (url.pathname.startsWith('/api/')) {
-      logger.write(`${req.method} ${url.pathname} ${res.statusCode} ${ms}ms`);
+    logger.write(`${req.method} ${url.pathname} ${res.statusCode} ${ms}ms`);
+    // P1 访问日志：先剥掉网关前缀（/app/shuaishuai...），否则自我轮询会被当成普通访问刷屏
+    let p = url.pathname;
+    for (const pre of GATEWAY_PREFIXES) {
+      if (p === pre) { p = '/'; break; }
+      if (p.startsWith(`${pre}/`)) { p = p.slice(pre.length); break; }
+    }
+    // 记录页面与 API 访问；跳过静态资源与自身的 /api/access/*，避免刷屏/自我记录
+    const staticRe = /\.(js|css|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|eot)(\?.*)?$/i;
+    const isStatic = staticRe.test(p) && !p.startsWith('/api/');
+    if (!isStatic && !p.startsWith('/api/access')) {
+      const fwd = String(req.headers['x-forwarded-for'] || '').split(',').map((s) => s.trim()).filter(Boolean);
+      const ip = (fwd[0] || req.socket.remoteAddress || '').slice(0, 64);
+      access.record({
+        t: started,
+        method: req.method,
+        path: p,
+        status: res.statusCode,
+        ms,
+        ip,
+        ua: String(req.headers['user-agent'] || '').slice(0, 160),
+      });
     }
   });
 
@@ -361,7 +417,7 @@ const socketServers = [];
 
 if (SOCKET_LIST.length) {
   // 桌面网关模式：在多个候选位置各建一个 unix socket（fnOS 网关到底在哪找不定，全建兜底），
-  // 再监听 127.0.0.1:PORT 作 TCP 兜底（与牛管家一致）。
+  // 再监听 127.0.0.1:PORT 作 TCP 兜底（fnOS 网关应用的通行做法）。
   for (const p of SOCKET_LIST) {
     try { fs.unlinkSync(p); } catch { /* 不存在则忽略 */ }
     try { fs.mkdirSync(path.dirname(p), { recursive: true }); } catch { /* 已存在则忽略 */ }

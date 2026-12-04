@@ -13,7 +13,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 
-const { run, findBin } = require('../lib/util');
+const { run, findBin, ttlCacheMs } = require('../lib/util');
 
 const CATEGORIES = [
   { key: 'system', label: '系统与负载' },
@@ -646,7 +646,9 @@ function finish(items, demo, extra) {
 
 /* ---------------- 汇总 ---------------- */
 
-async function scan() {
+const checkupScanCache = ttlCacheMs('checkup-scan', 20_000);
+
+async function loadScan() {
   if (process.env.SS_DEMO === '1') return demoData();
 
   const cleanupRes = await cleanupItems().catch(() => ({ items: [], total: 0, count: 0, last: null }));
@@ -665,6 +667,11 @@ async function scan() {
   return finish([...groups.flat(), ...(cleanupRes.items || [])], false, {
     cleanup: { total: cleanupRes.total || 0, count: cleanupRes.count || 0, last: cleanupRes.last || null },
   });
+}
+
+async function scan(ctx) {
+  const refresh = ctx && ctx.query && String(ctx.query.get('refresh') || '') === '1';
+  return checkupScanCache.memo('scan', () => loadScan(), { refresh });
 }
 
 async function history() {

@@ -109,7 +109,7 @@ function connTab() {
           [
             { label: '站点', key: 'name' },
             { label: '地址', key: 'host' },
-            { label: 'IP', key: 'ip' },
+            { label: 'IP', render: (row) => el('span', { class: 'mono wrap-any', text: row.ip || '—' }) },
             { label: '结果', render: (row) => (row.ok ? badge(row.ms + ' ms', 'ok') : badge(row.error || '不通', 'error')) },
           ],
           d.items || [],
@@ -275,7 +275,7 @@ function lanTab() {
       const d = await api('/api/netdiag/lan');
       out.replaceChildren(table(
         [
-          { label: 'IP', key: 'ip' },
+          { label: 'IP', render: (row) => el('span', { class: 'mono wrap-any', text: row.ip || '—' }) },
           { label: '接口', key: 'dev' },
           { label: 'MAC', key: 'mac' },
           { label: '状态', key: 'state' },

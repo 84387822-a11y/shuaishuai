@@ -1,7 +1,7 @@
 # NAS助手 · 项目交接说明（给下一位 AI / 开发者）
 
 > 本文件记录「NAS助手（shuaishuai-nas）」当前状态、已完成改动、关键机制与操作方法，便于换用其他 AI 继续修改。
-> 最后更新：v1.0.1
+> 最后更新：v1.0.5
 
 ---
 
@@ -9,16 +9,16 @@
 
 | 项 | 内容 |
 |---|---|
-| 名称 | NAS助手（appname: `shuaishuai.nas`） |
+| 名称 | NAS助手（appname: `shuaishuai`） |
 | 定位 | 面向飞牛 fnOS 玩家的一体化**本地** Web 工具箱（Docker + `.fpk` 双形态） |
 | 技术栈 | 后端：Node.js 内置模块（**零第三方依赖**）；前端：原生 ES Module（无框架、无构建） |
 | 运行要求 | Node.js ≥ 18（fnOS 的 `nodejs_v22` 即可） |
 | 默认端口 | 8620 |
-| 当前版本 | **1.0.1**（版本唯一来源：`package.json`） |
+| 当前版本 | **1.0.5**（版本唯一来源：`package.json`） |
 | GitHub | `https://github.com/84387822-a11y/shuaishuai-nas`（公开，默认分支 `main`） |
 | 许可 | MIT |
 
-**本地项目路径**：`C:\Users\lenovo\Documents\deepseek-harness\default-workspace\shuaishuai-nas`
+**本地项目路径**：`C:\Users\lenovo\Desktop\shuaishuai-nas-main\shuaishuai-nas-main`
 
 > 注意：本地目录**没有 `.git`**。GitHub 上的仓库是上一轮通过 GitHub REST API 直接创建的（见第 7 节）。
 
@@ -117,6 +117,13 @@ shuaishuai-nas/
    - 生成脚本在工作区根目录（**不在仓库内**）：`make_cover.py`、`make_cover_vertical.py`。
 
 ---
+
+v1.0.5 基础修复（本轮，A 批）：
+- 版本号统一到 **1.0.5**（此前 package / fpk/manifest / AGENTS / HANDOFF / OPENCODE 各写一套 1.0.1 ~ 1.7.0，互相打架）。
+- 修复卸载「删除数据」不生效：`fpk/cmd/uninstall_callback` 匹配的包名由 `shuaishuai.nas` 改为真实的 `shuaishuai`，卸载时才真正删除 `/var/apps/shuaishuai/*`。
+- 安全执行：`system.js` 重启与 `update.js` 安装从 `/bin/sh -c` 拼接改为数组参数（`execFile` / 数组 spawn），去掉命令注入面。
+- 自动更新增加 **SHA256 完整性校验**（读官方发布 `SHA256SUMS.txt`，校验不过即中止、宁可不装）；构建会生成 `SHA256SUMS.txt`，发版时随附件上传。
+- 产物命名统一为 `shuaishuai_<版本>_<arch>.fpk`（与此前 `assetUrl` / `build-fpk` 实际输出一致），文档里的 `shuaishuai.nas_*` 已更正，避免更新资产 404。
 
 ## 4. 关键机制（改代码前务必知道）
 

@@ -119,6 +119,43 @@ for (const name of ['main', 'install_init', 'install_callback', 'uninstall_init'
   if (!fs.existsSync(file)) failures.push({ file: `fpk/cmd/${name}`, error: '缺少生命周期脚本' });
 }
 
+// 6. 版本一致性：package.json = fpk/manifest = 三个文档声明的“当前版本”，
+//    以 package.json 的 version 为唯一来源，任何一处不一致都计为失败。
+{
+  const verPkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+  let verMan = '';
+  if (fs.existsSync(manifestFile)) {
+    const mt = fs.readFileSync(manifestFile, 'utf8');
+    verMan = ((mt.match(/^version\s*=\s*(.+)$/m) || [])[1] || '').trim();
+  }
+
+  checked += 1;
+  if (verMan && verMan !== verPkg) {
+    failures.push({ file: 'fpk/manifest', error: `应=${verPkg} 实际=${verMan}` });
+  }
+
+  for (const { file, full } of [
+    { file: 'AGENTS.md', full: path.join(ROOT, 'AGENTS.md') },
+    { file: 'docs/HANDOFF.md', full: path.join(ROOT, 'docs', 'HANDOFF.md') },
+    { file: 'docs/OPENCODE.md', full: path.join(ROOT, 'docs', 'OPENCODE.md') },
+  ]) {
+    if (!fs.existsSync(full)) {
+      checked += 1;
+      failures.push({ file, error: '文件缺失，无法比对版本' });
+      continue;
+    }
+    const text = fs.readFileSync(full, 'utf8');
+    const m = /当前版本[^\n\d*]*?\*{0,2}\s*(\d+\.\d+\.\d+)/.exec(text);
+    checked += 1;
+    if (!m) {
+      failures.push({ file, error: '未找到“当前版本 X.Y.Z”声明，无法比对' });
+    } else if (m[1] !== verPkg) {
+      const line = text.slice(0, m.index).split(/\n/).length;
+      failures.push({ file: `${file}:${line}`, error: `应=${verPkg} 实际=${m[1]}` });
+    }
+  }
+}
+
 console.log(`\n检查完成：${checked} 项，失败 ${failures.length} 项`);
 if (failures.length) {
   for (const f of failures) console.error(`\n✗ ${f.file}\n  ${f.error}`);

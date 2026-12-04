@@ -48,6 +48,15 @@
   .err.show { display: block; }
   .foot { margin-top: 20px; font-size: 10.5px; color: var(--muted); text-align: center; line-height: 1.6; }
 </style>
+<script>
+  // 首访默认深色，已存偏好则按偏好提前应用，避免首绘闪变（页面配色为固定深色调）。
+  (function () {
+    try {
+      var t = localStorage.getItem('ss-theme');
+      if (t === 'light') document.documentElement.setAttribute('data-theme', 'light');
+    } catch (e) { /* ignore */ }
+  })();
+</script>
 </head>
 <body>
   <form class="box" id="form">
@@ -75,7 +84,7 @@
     try {
       var res = await fetch('./api/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-SS-CSRF': '1' },
         body: JSON.stringify({ password: pw.value })
       });
       var data = await res.json();

@@ -48,7 +48,7 @@ function system() {
   return {
     app: {
       name: 'NAS助手',
-      appname: 'shuaishuai.nas',
+      appname: 'shuaishuai',
       version: PKG.version,
       description: '面向飞牛 fnOS 玩家的一体化本地 Web 工具箱',
     },
@@ -102,10 +102,22 @@ function restart() {
     throw new HttpError(501, '仅 fnOS 原生安装支持自动重启，Docker 部署请在宿主机重启容器');
   }
 
-  // 先返回响应，再由后台脚本停止并拉起，避免请求被自己中断
+  // 先返回响应，再由一个脱离当前进程的后台子进程停止并拉起，
+  // 避免请求被自己中断，也防止「stop 把本进程杀掉后 start 没执行」。
+  // 用数组参数 + 内联脚本启动，不经过 /bin/sh -c 拼接（去掉注入面）。
+  const inlineCode = [
+    "'use strict';",
+    "const { execFileSync } = require('node:child_process');",
+    'const [ , , script ] = process.argv;',
+    'const pause = () => { const end = Date.now() + 1000; while (Date.now() < end); };',
+    'pause();',
+    "try { execFileSync('/bin/bash', [script, 'stop'], { stdio: 'ignore' }); } catch (e) {}",
+    'pause();',
+    "try { execFileSync('/bin/bash', [script, 'start'], { stdio: 'ignore' }); } catch (e) {}",
+  ].join('\n');
   const child = spawn(
-    '/bin/bash',
-    ['-c', `sleep 1; "${script}" stop >/dev/null 2>&1; sleep 1; "${script}" start >/dev/null 2>&1`],
+    process.execPath,
+    ['-e', inlineCode, '--', script],
     { detached: true, stdio: 'ignore' }
   );
   child.unref();

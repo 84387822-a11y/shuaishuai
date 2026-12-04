@@ -8,7 +8,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { run, findBin } = require('../lib/util');
+const { run, findBin, ttlCacheMs } = require('../lib/util');
 
 const SKIP_PREFIX = ['loop', 'ram', 'dm-', 'md', 'sr', 'zram', 'nbd'];
 
@@ -108,7 +108,9 @@ async function partitions() {
   return items;
 }
 
-async function overview() {
+const storageOverviewCache = ttlCacheMs('storage-overview', 30_000);
+
+async function loadOverview() {
   let disks = sysDisks();
   disks = await enrichSmart(disks);
   const parts = await partitions();
@@ -128,6 +130,11 @@ async function overview() {
       usedPct: totalSize ? Math.round((totalUsed / (totalUsed + totalAvail || 1)) * 100) : 0,
     },
   };
+}
+
+async function overview(ctx) {
+  const refresh = ctx && ctx.query && String(ctx.query.get('refresh') || '') === '1';
+  return storageOverviewCache.memo('overview', () => loadOverview(), { refresh });
 }
 
 module.exports = [

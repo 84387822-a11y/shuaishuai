@@ -3,16 +3,16 @@
 
 set -u
 
-DATA_DIR="${TRIM_PKGVAR:-/var/apps/shuaishuai.nas/var}"
-ETC_DIR="${TRIM_PKGETC:-/var/apps/shuaishuai.nas/etc}"
+DATA_DIR="${TRIM_PKGVAR:-/var/apps/shuaishuai/var}"
+ETC_DIR="${TRIM_PKGETC:-/var/apps/shuaishuai/etc}"
 
 if [ "${wizard_delete_data:-keep}" = "delete" ]; then
   # 双重保护：只删除明确属于本应用的目录
   case "${DATA_DIR}" in
-    */shuaishuai.nas/var|*/shuaishuai.nas*) rm -rf "${DATA_DIR}" ;;
+    /var/apps/shuaishuai/*|*/apps/shuaishuai/*) rm -rf "${DATA_DIR}" ;;
   esac
   case "${ETC_DIR}" in
-    */shuaishuai.nas/etc|*/shuaishuai.nas*) rm -rf "${ETC_DIR}" ;;
+    /var/apps/shuaishuai/*|*/apps/shuaishuai/*) rm -rf "${ETC_DIR}" ;;
   esac
 fi
 

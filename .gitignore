@@ -2,9 +2,21 @@ node_modules/
 dist/*.fpk
 dist/*.tar.gz
 dist/stage/
+dist/fnpack-stage/
 .DS_Store
 *.log
 var/
 .env
 *.baiduyun.uploading.cfg
 _revert/
+
+# 签名材料：证书与私钥绝不能进仓库
+*.key
+*.csr
+*.crt
+*.pem
+*.p12
+*.pfx
+developer.*
+tools/
+_snapshots/
