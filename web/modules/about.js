@@ -185,6 +185,7 @@ export async function render(root) {
 
     async function pollStatus(from, target) {
       const deadline = Date.now() + 3 * 60 * 1000; // 最多等 3 分钟
+      let last = null;
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, 2500));
         let s;
@@ -193,6 +194,7 @@ export async function render(root) {
         } catch {
           continue; // 应用重启期间请求会失败，继续等
         }
+        last = s;
         if (s.done) {
           info.replaceChildren(
             el('span', { class: 'update-ver', text: 'v' + s.current }),
@@ -202,19 +204,32 @@ export async function render(root) {
           return;
         }
         if (s.exit_code !== null && s.exit_code !== 0) {
-          info.replaceChildren(
-            note(`自动安装没有完成（退出码 ${s.exit_code}）。安装包已保存到：${s.file || '应用数据目录'}`, 'warn'),
-            el('div', { class: 'set-row' },
-              el('span', { class: 'hint', text: '可到 fnOS 应用中心手动安装该包，或稍后重试。' }),
-              s.log ? button('查看日志', () => {
-                info.appendChild(el('pre', { class: 'code-block', style: { marginTop: '8px', whiteSpace: 'pre-wrap', maxHeight: '220px', overflow: 'auto' }, text: s.log }));
-              }, { variant: 'ghost' }) : null));
+          showStuck(`自动安装没有完成（退出码 ${s.exit_code}）`, s);
           return;
         }
       }
-      info.replaceChildren(
-        note('安装仍在进行或需要更久时间。可以稍后刷新页面查看版本号是否变化。', 'info'),
-        button('刷新页面', () => location.reload(), { variant: 'ghost' }));
+      // 超时：多半是 appcenter-cli 没跑起来 / 卡住 / 无权限，把日志摊开让用户能自查
+      showStuck('安装长时间没有完成', last);
+    }
+
+    /** 安装卡住/失败时：说明原因 + 展示日志 + 给手动安装命令。 */
+    function showStuck(reason, s) {
+      const file = (s && s.file) || '';
+      const log = (s && s.log) || '';
+      const box = el('div', { style: { display: 'grid', gap: '8px' } },
+        note(`${reason}。安装包已保存到：${file || '应用数据目录'}`, 'warn'),
+        el('div', { class: 'hint', text: '常见原因：NAS 上没有 appcenter-cli、当前用户无安装权限、或该版本不支持 install-fpk 子命令。' }),
+        el('div', { class: 'hint' },
+          el('span', { text: '可手动安装：应用中心 → 手动安装，选择上面的 .fpk 文件；或在 NAS 上执行 ' }),
+          el('code', { class: 'mono', text: `appcenter-cli install-fpk ${file || '<安装包路径>'}` })),
+        log ? el('details', { open: '' },
+          el('summary', { class: 'hint', text: '查看安装日志（关键）' }),
+          el('pre', { class: 'code-block', style: { marginTop: '8px', whiteSpace: 'pre-wrap', maxHeight: '240px', overflow: 'auto' }, text: log || '(日志为空：子进程可能没启动)' })
+        ) : el('div', { class: 'hint', text: '日志为空：说明 appcenter-cli 子进程可能没有启动，请检查 NAS 上是否存在该命令。' }),
+        el('div', { class: 'set-row' },
+          el('span', { class: 'hint', text: log ? '' : '' }),
+          button('刷新页面', () => location.reload(), { variant: 'ghost' })));
+      info.replaceChildren(box);
     }
 
     // 进入页面自动检查一次（失败不打扰）

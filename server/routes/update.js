@@ -299,7 +299,38 @@ function spawnInstall(file) {
     log: UPDATE_LOG,
   }, null, 2), 'utf8');
 
-  // 等 2 秒再装，先让本次 HTTP 响应返回。
+  // 关键：安装「本应用」时，应用中心会先停止本应用，而停应用很可能按 cgroup/进程组
+  // 杀掉全部子进程。detached 只能脱离终端与父进程信号，脱离不了 cgroup，
+  // 于是安装进程会被自己触发的「停止应用」杀掉，表现为永远卡在「正在安装」。
+  //
+  // 因此优先用 systemd-run 在独立的 transient unit 里执行安装，彻底脱离应用 cgroup。
+  const systemdRun = findBin('systemd-run');
+  const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  if (systemdRun && isRoot) {
+    const script = path.join(UPDATE_DIR, 'install.sh');
+    const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
+    try {
+      fs.writeFileSync(script, [
+        '#!/bin/sh',
+        `${q(bin)} install-fpk ${q(file)} >> ${q(UPDATE_LOG)} 2>&1`,
+        'code=$?',
+        `echo "EXIT:$code" >> ${q(UPDATE_LOG)}`,
+      ].join('\n') + '\n', { mode: 0o755 });
+      const child = spawn(systemdRun, [
+        `--unit=shuaishuai-selfupdate-${Date.now()}`,
+        '--collect',
+        '--no-block',
+        '/bin/sh', script,
+      ], { detached: true, stdio: 'ignore' });
+      child.on('error', () => { /* 交给下面的兜底逻辑不可行，直接提示手动安装 */ });
+      child.unref();
+      return;
+    } catch {
+      /* 退回 detached spawn */
+    }
+  }
+
+  // 兜底：直接 detached 执行（在部分环境仍可能被 cgroup 连带杀掉）
   // 直接以数组参数执行 appcenter-cli（不经过 shell，去掉命令注入面），
   // 并把 stdout/stderr 重定向到日志；退出码由 exit 事件补写 EXIT:code。
   const fd = fs.openSync(UPDATE_LOG, 'a');
