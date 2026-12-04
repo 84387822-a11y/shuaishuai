@@ -203,6 +203,17 @@ export async function render(root) {
             button('刷新页面', () => location.reload(), { variant: 'ghost' }));
           return;
         }
+        // 已安装成功、只差重启：明确告知，不再显示「未完成」
+        if (s.installed) {
+          info.replaceChildren(
+            el('span', { class: 'update-ver', text: 'v' + s.current }),
+            badge('新版本已安装', 'ok'),
+            el('span', { class: 'hint', text: s.restarting
+              ? '安装完成，正在重启应用…重启后版本即生效。'
+              : '安装完成，但应用没有自动重启。请到「应用中心 → NAS助手 → 停止，再启动」使新版本生效。' }),
+            button('刷新页面', () => location.reload(), { variant: 'ghost' }));
+          return;
+        }
         if (s.exit_code !== null && s.exit_code !== 0) {
           showStuck(`自动安装没有完成（退出码 ${s.exit_code}）`, s);
           return;

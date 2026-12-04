@@ -14,7 +14,7 @@
 | 技术栈 | 后端：Node.js 内置模块（**零第三方依赖**）；前端：原生 ES Module（无框架、无构建） |
 | 运行要求 | Node.js ≥ 18（fnOS 的 `nodejs_v22` 即可） |
 | 默认端口 | 8620 |
-| 当前版本 | **1.0.8**（版本唯一来源：`package.json`） |
+| 当前版本 | **1.0.9**（版本唯一来源：`package.json`） |
 | GitHub | `https://github.com/84387822-a11y/shuaishuai-nas`（公开，默认分支 `main`） |
 | 许可 | MIT |
 

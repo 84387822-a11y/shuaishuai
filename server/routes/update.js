@@ -14,6 +14,8 @@ const { HttpError, findBin, DATA_DIR } = require('../lib/util');
 
 const OWNER = '84387822-a11y';
 const REPO = 'shuaishuai-nas';
+// fnOS 应用名（appcenter-cli 用它 stop/start 应用）
+const APPNAME = 'shuaishuai';
 const RELEASES_URL = `https://github.com/${OWNER}/${REPO}/releases`;
 const API_URLS = [
   `https://api.github.com/repos/${OWNER}/${REPO}/releases/latest`,
@@ -310,10 +312,19 @@ function spawnInstall(file) {
     const script = path.join(UPDATE_DIR, 'install.sh');
     const q = (s) => "'" + String(s).replace(/'/g, "'\\''") + "'";
     try {
+      // 安装成功后必须重启应用：appcenter-cli install-fpk 只替换磁盘上的文件，
+      // 正在运行的服务还是旧版本，不重启就会一直显示旧版本号（看起来像卡住）。
       fs.writeFileSync(script, [
         '#!/bin/sh',
-        `${q(bin)} install-fpk ${q(file)} >> ${q(UPDATE_LOG)} 2>&1`,
+        `"${bin}" install-fpk ${q(file)} >> ${q(UPDATE_LOG)} 2>&1`,
         'code=$?',
+        'if [ "$code" -eq 0 ]; then',
+        '  sleep 1',
+        `  echo "--- 安装成功，正在重启应用 ---" >> ${q(UPDATE_LOG)}`,
+        `  "${bin}" stop ${APPNAME} >> ${q(UPDATE_LOG)} 2>&1`,
+        '  sleep 1',
+        `  "${bin}" start ${APPNAME} >> ${q(UPDATE_LOG)} 2>&1`,
+        'fi',
         `echo "EXIT:$code" >> ${q(UPDATE_LOG)}`,
       ].join('\n') + '\n', { mode: 0o755 });
       const child = spawn(systemdRun, [
@@ -348,6 +359,24 @@ function spawnInstall(file) {
     });
     child.on('exit', (code) => {
       try { fs.appendFileSync(UPDATE_LOG, 'EXIT:' + (code == null ? '?' : code) + '\n', 'utf8'); } catch (e) {}
+      // 兜底路径同样要在安装成功后重启应用，否则文件换了但进程还是旧版本
+      if (code === 0) {
+        try { fs.appendFileSync(UPDATE_LOG, '--- 安装成功，正在重启应用 ---\n', 'utf8'); } catch (e) {}
+        setTimeout(() => {
+          try {
+            const r1 = spawn(bin, ['stop', APPNAME], { detached: true, stdio: 'ignore' });
+            r1.on('error', () => {});
+            r1.unref();
+            setTimeout(() => {
+              try {
+                const r2 = spawn(bin, ['start', APPNAME], { detached: true, stdio: 'ignore' });
+                r2.on('error', () => {});
+                r2.unref();
+              } catch (e) {}
+            }, 1500);
+          } catch (e) {}
+        }, 1500);
+      }
     });
   }, 2000);
   timer.unref();
@@ -384,10 +413,16 @@ function status() {
   const log = logTail();
   const exitMatch = /EXIT:(\d+)/.exec(log);
   const exitCode = exitMatch ? Number(exitMatch[1]) : null;
+  // 日志显示 appcenter-cli 已成功安装（EXIT:0 + is installed），但应用还没重启，
+  // 此时版本号不会变，需要明确告知「已安装，待重启生效」而不是「未完成」。
+  const installed = !done && exitCode === 0 && /is installed/i.test(log);
+  const restarting = installed && /正在重启应用/.test(log);
 
   return {
     running: Boolean(state.started_at) && !done && exitCode === null,
     done,
+    installed,
+    restarting,
     current,
     from,
     exit_code: exitCode,
