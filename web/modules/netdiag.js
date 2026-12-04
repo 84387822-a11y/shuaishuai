@@ -6,6 +6,7 @@
 import {
   action, api, badge, button, card, codeBlock, el, input, note, segmented, spinner, stats, table, tabs, toast,
 } from '../ui.js';
+import { billingTab } from './billing.js';
 
 const MAX_GAUGE = 1000; // 仪表盘满量程 Mbps
 
@@ -17,6 +18,46 @@ function fmtBytes(n) {
   return v + ' B';
 }
 
+/** 把「多少秒」格式化成中文时长（秒/分钟/小时）。 */
+function fmtDuration(seconds) {
+  const s = Number(seconds);
+  if (!Number.isFinite(s) || s <= 0) return '—';
+  if (s < 1) return '< 1 秒';
+  if (s < 60) return `${Math.round(s)} 秒`;
+  if (s < 3600) return `${Math.round(s / 60)} 分钟`;
+  return `${(s / 3600).toFixed(1)} 小时`;
+}
+
+/**
+ * 参考测速工具的「实际体验」：把 Mbps 换算成日常场景的耗时/能不能播，
+ * 比干看数字更容易理解。下行用下载时间，上行给上传耗时。
+ */
+function experienceRows(d) {
+  const downMBps = (Number(d.downMbps) || 0) / 8; // MB/s
+  const upMBps = (Number(d.upMbps) || 0) / 8;
+  const sec = (mb, mbs) => (mbs > 0 ? mb / mbs : 0);
+
+  // 能否流畅播放：4K 原盘 ~80Mbps、4K 在线 ~25Mbps、1080p ~10Mbps
+  const down = Number(d.downMbps) || 0;
+  let play = '仅能浏览网页 / 看标清';
+  if (down >= 150) play = '可流畅播放 4K 原盘（蓝光级）';
+  else if (down >= 80) play = '可流畅播放 4K 在线';
+  else if (down >= 25) play = '可流畅播放 1080p 高清';
+  else if (down >= 10) play = '可流畅播放 720p';
+  else if (down >= 4) play = '可流畅播放标清';
+
+  const rows = [{ label: '实际体验', value: play }];
+  if (downMBps > 0) {
+    rows.push({ label: '照片 5 MB', value: fmtDuration(sec(5, downMBps)) });
+    rows.push({ label: '音乐专辑 500 MB', value: fmtDuration(sec(500, downMBps)) });
+    rows.push({ label: '4K 电影 60 GB', value: fmtDuration(sec(60 * 1024, downMBps)) });
+  }
+  if (upMBps > 0) {
+    rows.push({ label: '上传 1 GB 视频', value: fmtDuration(sec(1024, upMBps)) });
+  }
+  return rows;
+}
+
 /* ---------------- SVG 小部件 ---------------- */
 
 function svgEl(name, attrs = {}) {
@@ -25,37 +66,59 @@ function svgEl(name, attrs = {}) {
   return node;
 }
 
-/** 圆环仪表：0~MAX_GAUGE，返回 { node, set(pct) } */
+/** 圆环仪表：中央大数字（实时 Mbps）+ 换算 MB/s + 阶段提示 */
 function ringGauge(label) {
   const size = 220;
   const r = 92;
   const c = 2 * Math.PI * r;
+  const cx = size / 2;
   const svg = svgEl('svg', { width: size, height: size, viewBox: `0 0 ${size} ${size}` });
-  const bg = svgEl('circle', { cx: size / 2, cy: size / 2, r, fill: 'none', stroke: 'var(--border)', 'stroke-width': 14 });
+  const bg = svgEl('circle', { cx, cy: cx, r, fill: 'none', stroke: 'var(--border)', 'stroke-width': 14 });
   const fg = svgEl('circle', {
-    cx: size / 2, cy: size / 2, r, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 14,
-    'stroke-linecap': 'round', transform: `rotate(-90 ${size / 2} ${size / 2})`,
+    cx, cy: cx, r, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 14,
+    'stroke-linecap': 'round', transform: `rotate(-90 ${cx} ${cx})`,
     'stroke-dasharray': `0 ${c}`,
   });
+
+  // 阶段提示（下载中 / 上传中 / 完成）
+  const stage = svgEl('text', {
+    x: cx, y: cx - 54, 'text-anchor': 'middle', fill: 'var(--muted)',
+    style: 'font-size:10.5px;letter-spacing:.08em',
+  });
+  stage.textContent = '就绪';
+
+  // 主数字（Mbps）
   const text = svgEl('text', {
-    x: size / 2, y: size / 2 + 6, 'text-anchor': 'middle', fill: 'var(--text)',
-    style: 'font-size:26px;font-weight:700',
+    x: cx, y: cx + 8, 'text-anchor': 'middle', fill: 'var(--text)',
+    style: 'font-size:36px;font-weight:700;font-variant-numeric:tabular-nums',
   });
-  text.textContent = '—';
-  const sub = svgEl('text', {
-    x: size / 2, y: size / 2 + 30, 'text-anchor': 'middle', fill: 'var(--muted)',
-    style: 'font-size:12px',
+  text.textContent = '0';
+
+  // 单位
+  const unit = svgEl('text', {
+    x: cx, y: cx + 28, 'text-anchor': 'middle', fill: 'var(--muted)',
+    style: 'font-size:10.5px;letter-spacing:.12em',
   });
-  sub.textContent = label || 'Mbps';
-  svg.append(bg, fg, text, sub);
+  unit.textContent = (label || 'Mbps').toUpperCase();
+
+  // 换算后的 MB/s（参考图里的「≈ 22.8 MB/s」）
+  const mbs = svgEl('text', {
+    x: cx, y: cx + 52, 'text-anchor': 'middle', fill: 'var(--accent)',
+    style: 'font-size:13px;font-weight:600',
+  });
+  mbs.textContent = '≈ 0.0 MB/s';
+
+  svg.append(bg, fg, stage, text, unit, mbs);
 
   return {
     node: svg,
-    set(mbps) {
+    set(mbps, opts = {}) {
       const v = Math.max(0, Number(mbps) || 0);
       const pct = Math.min(1, v / MAX_GAUGE);
       fg.setAttribute('stroke-dasharray', `${(c * pct).toFixed(2)} ${c}`);
-      text.textContent = v ? v.toFixed(1) : '0';
+      text.textContent = v >= 100 ? v.toFixed(0) : v.toFixed(1);
+      mbs.textContent = `≈ ${(v / 8).toFixed(1)} MB/s`;
+      if (opts.stage !== undefined) stage.textContent = opts.stage || '就绪';
     },
   };
 }
@@ -127,25 +190,42 @@ function speedTab() {
   const gauge = ringGauge('下行 Mbps');
   const curve = curveChart();
   const mode = { value: 'both' };
-  const peek = el('div');
-  const latencyRow = el('div', { class: 'row', style: { gap: '18px', flexWrap: 'wrap' } });
+  const peek = el('div', { class: 'speed-stats' });
+  const latencyRow = el('div', { class: 'speed-stats' });
+  const lineInfo = el('div', { class: 'muted', text: '线路：综合（多线路并发）· 4 线程' });
+  const trafficInfo = el('div', { class: 'muted', style: { fontSize: '11.5px' } });
+
+  // 线路选择（国内 CDN 为主，避免只测海外端点导致结果偏低）
+  const lineSel = el('select', { class: 'input select speed-line-select' },
+    el('option', { value: 'auto', text: '综合（多线路并发）' }));
+  lineSel.addEventListener('change', () => { lineInfo.textContent = `线路：${lineSel.selectedOptions[0]?.text || lineSel.value} · 4 线程`; });
+  api('/api/speedtest/lines').then((r) => {
+    const opts = (r && r.lines) || [];
+    if (!opts.length) return;
+    lineSel.replaceChildren(...opts.map((l) => el('option', { value: l.id, text: l.name })));
+    lineSel.value = 'auto';
+  }).catch(() => { /* 拿不到线路就用综合 */ });
 
   const startBtn = button('开始测速', () => action(startBtn, start), { variant: 'primary' });
   const stopBtn = button('停止', () => action(stopBtn, stop), { variant: 'ghost' });
+  const expBox = el('div', { class: 'speed-experience' });
 
   const box = el('div', { style: { display: 'grid', gap: '16px' } },
-    note('测速会消耗流量（约 100~200MB），使用公共测速端点，结果受线路影响。', 'warn'),
+    note('测速会消耗流量（约 100~300MB）。默认 4 线程并发、剔除前 1.2 秒预热，取稳定段平均；结果与所选线路有关，建议多测几条对比。上行受测速端点影响较大（公共端点多在境外），如需准确可设环境变量 SS_SPEED_UP_URL 指向自建上传端点。', 'warn'),
     el('div', { class: 'speed-panel' },
       el('div', { class: 'speed-left' },
         gauge.node,
         el('div', { class: 'speed-actions' }, startBtn, stopBtn),
+        el('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } }, lineSel),
+        lineInfo,
+        trafficInfo,
         el('div', { class: 'speed-modes' },
           segmented(
             [{ value: 'both', label: '双向' }, { value: 'down', label: '仅下行' }, { value: 'up', label: '仅上行' }],
             mode.value,
             (v) => { mode.value = v; }
           ))),
-      el('div', { class: 'speed-right' }, peek, latencyRow)),
+      el('div', { class: 'speed-right' }, peek, latencyRow, expBox)),
     card('实时曲线', '蓝色为下行，绿色为上行', curve.node)
   );
 
@@ -153,14 +233,48 @@ function speedTab() {
   let taskId = null;
 
   function render(d) {
-    gauge.set(d.downMbps || d.upMbps);
+    const down = Number(d.downMbps || 0);
+    const up = Number(d.upMbps || 0);
+    // 圆盘按阶段显示当前正在测的方向（下载阶段看下行，上传阶段看上行）
+    const phase = d.phase || '';
+    const isUp = phase === 'upload';
+    const shown = isUp ? up : down;
+    const stageText = d.state === 'done' ? '测速完成'
+      : d.state === 'error' ? '测速失败'
+        : d.state === 'cancelled' ? '已取消'
+          : isUp ? '上传中…' : phase === 'download' ? '下载中…' : '准备中…';
+    gauge.set(shown, { stage: stageText });
     curve.set(d.samples || []);
+
+    const downMB = (down / 8).toFixed(1);
+    const upMB = (up / 8).toFixed(1);
+    const upSub = d.upError ? `MB/s · ${d.upError}` : `${upMB} MB/s`;
+    // 右侧 6 张卡：两列 × 三行，铺满不留空
     peek.replaceChildren(stats([
-      { label: '下行峰值', value: `${(d.downPeak || 0).toFixed(1)}`, sub: 'Mbps' },
-      { label: '上行峰值', value: `${(d.upPeak || 0).toFixed(1)}`, sub: 'Mbps' },
-      { label: '平均下行', value: `${(d.avgDown || 0).toFixed(1)}`, sub: 'Mbps' },
-      { label: '本次已传', value: fmtBytes(d.totalBytes), sub: '累计' },
+      { label: d.live && !isUp ? '下载 DOWNLOAD（实时）' : '下载 DOWNLOAD', value: `${down.toFixed(1)}`, sub: `${downMB} MB/s` },
+      { label: '上传 UPLOAD', value: up ? `${up.toFixed(1)}` : '—', sub: upSub },
+      { label: '下行峰值', value: `${Number(d.downPeak || 0).toFixed(1)}`, sub: `${(Number(d.downPeak || 0) / 8).toFixed(1)} MB/s` },
     ]));
+    lineInfo.textContent = `线路：${d.lineName || '—'} · ${d.streams || 4} 线程 · ↓ ${downMB} MB/s · ↑ ${upMB} MB/s`;
+    trafficInfo.textContent = d.totalBytes
+      ? `本次传输 ${fmtBytes(d.totalBytes)} · ${Number(d.steadySeconds || 0).toFixed(0)}s 有效采样`
+      : '';
+
+    // 实际体验：只在有结果时展示（下行或上行任一有值）
+    const done = d.state === 'done';
+    if (done && (down > 0 || up > 0)) {
+      const rows = experienceRows(d);
+      expBox.replaceChildren(
+        el('div', { class: 'speed-exp-head', text: '实际体验' }),
+        ...rows.map((r) => el('div', { class: 'speed-exp-row' },
+          el('span', { class: 'speed-exp-label', text: r.label }),
+          el('span', { class: 'speed-exp-value', text: r.value })))
+      );
+      expBox.style.display = '';
+    } else {
+      expBox.replaceChildren();
+      expBox.style.display = 'none';
+    }
   }
 
   async function poll() {
@@ -182,7 +296,7 @@ function speedTab() {
 
   async function start() {
     try {
-      const r = await api('/api/speedtest/start', { mode: mode.value, seconds: 10 });
+      const r = await api('/api/speedtest/start', { mode: mode.value, seconds: 10, line: lineSel.value, streams: 4 });
       taskId = r.taskId;
       gauge.set(0);
       curve.set([]);
@@ -191,11 +305,11 @@ function speedTab() {
       // 同时测一次延迟/抖动/丢包
       api('/api/speedtest/ping?count=10')
         .then((p) => {
-          latencyRow.replaceChildren(
-            el('span', { class: 'muted', text: `延迟 ${p.latency ?? '—'} ms` }),
-            el('span', { class: 'muted', text: `抖动 ${p.jitter ?? '—'} ms` }),
-            el('span', { class: 'muted', text: `丢包 ${p.loss}%` })
-          );
+          latencyRow.replaceChildren(stats([
+            { label: '延迟 PING', value: p.latency == null ? '—' : `${p.latency}`, sub: 'ms' },
+            { label: '抖动 JITTER', value: p.jitter == null ? '—' : `${p.jitter}`, sub: 'ms' },
+            { label: '丢包 LOSS', value: `${p.loss ?? 0}`, sub: '%' },
+          ]));
         })
         .catch(() => { /* 忽略 */ });
     } catch (err) {
@@ -295,6 +409,7 @@ export async function render(root) {
     { label: '连通性', render: connTab },
     { label: '带宽测速', render: speedTab },
     { label: '流量统计', render: trafficTab },
+    { label: '流量计费', render: billingTab },
     { label: '路由追踪', render: traceTab },
     { label: '局域网设备', render: lanTab },
   ]));

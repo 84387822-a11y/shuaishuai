@@ -6,6 +6,34 @@ import { action, api, badge, button, copyText, el, note, toast } from '../ui.js'
 
 const QQ = '1129803707';
 
+/* 类型中文 */
+const TYPE_LABEL = { bug: 'BUG', suggestion: '建议', other: '其它' };
+const TYPE_ICON = { bug: '🐞', suggestion: '💡', other: '💬' };
+
+/**
+ * 致谢滚动字幕里出现的名字（手动维护）。
+ * 每次发版在末尾追加一个昵称即可，例如加到数组末尾：
+ *   '新朋友昵称',
+ */
+const THANKS_LIST = [
+  '🧊Cold blood🧊',
+  '指南针-',
+  '老胖超',
+  '定',
+  '网上飘',
+  'lxl',
+  '渐行渐远',
+];
+
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 6) return '夜深了,注意休息';
+  if (h < 12) return '早上好';
+  if (h < 14) return '中午好';
+  if (h < 19) return '下午好';
+  return '晚上好';
+}
+
 function qrBlock({ title, file, caption }) {
   const src = new URL(file, document.baseURI).href;
   return el('figure', { class: 'qr-block' },
@@ -32,6 +60,8 @@ export async function render(root) {
   }, { variant: 'ink' });
 
   root.append(
+    versionCard(),
+
     el('section', { class: 'card' },
       el('div', { class: 'card-head' },
         el('h3', { text: 'NAS助手' }),
@@ -43,6 +73,8 @@ export async function render(root) {
         badge('MIT 开源', 'accent'),
         version ? badge('v' + version, 'default') : null),
       el('p', { class: 'about-text', text: '所有扫描、计算与清理都在你自己的 NAS 上完成，不经过任何第三方服务器；涉及改动系统的操作（清理、停止容器、结束进程）都会先确认再执行。' })),
+
+    thanksTicker(),
 
     el('section', { class: 'about-pair' },
       el('div', { class: 'card support-card' },
@@ -62,10 +94,37 @@ export async function render(root) {
             el('div', { class: 'feedback-num', text: QQ }),
             copyBtn)))),
 
-    versionCard(),
-
     note('免责声明：本工具仅提供本地运维辅助，所有操作由你自行发起并承担结果；执行清理、停止服务、结束进程等操作前请确认影响范围，作者不对误操作造成的数据丢失或服务中断负责。第三方应用与镜像的版权归各自作者所有。', 'warn')
   );
+
+  /* ---------------- 致谢滚动字幕（名单手动维护） ---------------- */
+  function thanksTicker() {
+    const viewport = el('div', { class: 'ticker' });
+    const track = el('div', { class: 'ticker-track' });
+    viewport.appendChild(track);
+
+    function build() {
+      // THANKS_LIST 支持两种写法：'昵称' 或 { name, why }（why 可选）
+      const items = THANKS_LIST.map((x) => {
+        const name = typeof x === 'string' ? x : (x && x.name);
+        const why = (typeof x === 'object' && x && x.why) || '一直以来的支持';
+        return el('span', { class: 'ticker-item', text: `感谢 ${name} ♥ ${why}` });
+      });
+      items.push(el('span', { class: 'ticker-item', text: '感谢每一位贡献者，让 NAS助手 越来越好 ♥' }));
+      // 复制两份实现无缝循环
+      track.replaceChildren(...items, ...items);
+    }
+    build();
+
+    // 点字幕暂停/继续
+    viewport.addEventListener('click', () => track.classList.toggle('paused'));
+
+    return el('section', { class: 'card' },
+      el('div', { class: 'card-head' },
+        el('h3', { text: '致谢' }),
+        el('p', { class: 'card-desc', text: '感谢提交 BUG 与提出意见建议的朋友。点字幕可暂停；名单由每次发版手动维护。' })),
+      viewport);
+  }
 
   function versionCard() {
     const info = el('div', { class: 'update-info' }, el('span', { class: 'hint', text: '点击「检查更新」从 GitHub 获取最新版本。' }));
@@ -161,7 +220,7 @@ export async function render(root) {
     // 进入页面自动检查一次（失败不打扰）
     check();
 
-    return el('section', { class: 'card' },
+    return el('section', { class: 'card version-card' },
       el('div', { class: 'card-head' },
         el('h3', { text: '版本与更新' }),
         el('p', { class: 'card-desc', text: '发现新版本时可一键下载并安装，应用会自动重启；也可到 Releases 手动下载。' })),

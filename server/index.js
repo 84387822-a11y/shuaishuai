@@ -415,6 +415,9 @@ function onListen() {
 
 const socketServers = [];
 
+// 流量计费：计时器由 billing 模块自管（require 时按配置自动启停，关闭时真正停止以省资源）
+require('./routes/billing');
+
 if (SOCKET_LIST.length) {
   // 桌面网关模式：在多个候选位置各建一个 unix socket（fnOS 网关到底在哪找不定，全建兜底），
   // 再监听 127.0.0.1:PORT 作 TCP 兜底（fnOS 网关应用的通行做法）。

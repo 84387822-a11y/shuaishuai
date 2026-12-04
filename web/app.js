@@ -40,12 +40,12 @@ const MODULES = [
   { id: 'cleanup', name: '系统清理', desc: 'Docker 悬空镜像、构建缓存、旧日志与临时文件', tag: '新', group: '运维' },
   { id: 'netdiag', name: '网络诊断', desc: '连通性、带宽测速、流量、路由追踪、局域网设备', tag: '新', group: '运维' },
   { id: 'security', name: '安全防护', desc: 'SSH、账号、对外端口、防火墙与失败登录检查', tag: '新', group: '运维' },
-  { id: 'procs', name: '服务进程', desc: '进程占用、失败服务、监听端口', tag: '新', group: '运维' },
-  { id: 'ports', name: '端口占用', desc: '监听端口、归属进程与对外暴露', tag: '新', group: '运维' },
-  { id: 'access', name: '访问日志', desc: '访问统计、请求明细与可视化大屏', tag: '新', group: '运维' },
-  { id: 'docker', name: 'Docker', desc: '容器启停、镜像清单、容器日志', tag: '新', group: '运维' },
-  { id: 'storage', name: '硬盘存储', desc: '磁盘型号、温度、SMART 与分区占用', tag: '新', group: '运维' },
-  { id: 'filemgr', name: '文件管理', desc: '卷用量、空间构成、目录浏览与大文件排行', tag: '新', group: '运维' },
+  { id: 'procs', name: '服务进程', desc: '进程占用、失败服务、监听端口', tag: '新', group: '更多' },
+  { id: 'ports', name: '端口占用', desc: '监听端口、归属进程与对外暴露', tag: '新', group: '更多' },
+  { id: 'access', name: '访问日志', desc: '访问统计、请求明细与可视化大屏', tag: '新', group: '更多' },
+  { id: 'docker', name: 'Docker', desc: '容器启停、镜像清单、容器日志', tag: '新', group: '更多' },
+  { id: 'storage', name: '硬盘存储', desc: '磁盘型号、温度、SMART 与分区占用', tag: '新', group: '更多' },
+  { id: 'filemgr', name: '文件管理', desc: '卷用量、空间构成、目录浏览与大文件排行', tag: '新', group: '更多' },
   { id: 'apps', name: '应用中心', desc: '不用懂 Docker，一键部署常用应用', tag: '', group: '运维' },
 
   { id: 'monitor', name: '监控仪表盘', desc: 'CPU、内存、网络、磁盘与健康状态', tag: '监控', group: '系统' },
@@ -67,7 +67,8 @@ let routeToken = 0;
 let activeCleanup = null;
 
 function renderNav(activeId) {
-  // 按 group 分组渲染（运维 / 系统），保持同一分组内顺序
+  // 按 group 分组渲染（运维 / 更多 / 系统），保持同一分组内顺序。
+  // 「更多」是可折叠分组：点分组标题头展开/收起，状态记忆在 localStorage。
   const groups = [];
   for (const m of MODULES.filter((x) => !x.hidden)) {
     const g = m.group || '功能';
@@ -79,20 +80,45 @@ function renderNav(activeId) {
     bucket.items.push(m);
   }
 
-  nav.replaceChildren(
-    ...groups.flatMap((group) => [
-      el('div', { class: 'nav-group', text: group.name }),
-      ...group.items.map((m) =>
-        el('a', {
-          class: 'nav-item' + (m.id === activeId ? ' active' : ''),
-          href: `#/${m.id}`,
-        },
-          el('span', { class: 'nav-icon', html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[m.id]}</svg>` }),
-          el('span', { class: 'nav-label', text: m.name }),
-          m.tag ? el('span', { class: 'nav-tag', text: m.tag }) : null
-        )),
-    ])
-  );
+  const COLLAPSIBLE = '更多';
+  const openKey = 'ss-nav-more-open';
+  // 默认：未设置且当前路由在其中时自动展开，否则收起
+  let moreOpen = localStorage.getItem(openKey);
+  if (moreOpen === null) {
+    moreOpen = groups.find((g) => g.name === COLLAPSIBLE)?.items.some((m) => m.id === activeId) ? '1' : '0';
+  }
+
+  const nodes = [];
+  for (const group of groups) {
+    const isCollapsible = group.name === COLLAPSIBLE;
+    const items = isCollapsible && moreOpen === '0' ? [] : group.items;
+    const caret = el('span', { class: 'group-caret' + (moreOpen === '1' ? ' open' : ''), text: '▸' });
+    const head = isCollapsible
+      ? el('button', { class: 'nav-group nav-group-btn', type: 'button' },
+          caret,
+          el('span', { text: group.name }),
+          el('span', { class: 'group-count', text: String(group.items.length) }))
+      : el('div', { class: 'nav-group', text: group.name });
+    nodes.push(head);
+    nodes.push(...items.map((m) =>
+      el('a', {
+        class: 'nav-item' + (m.id === activeId ? ' active' : ''),
+        href: `#/${m.id}`,
+      },
+        el('span', { class: 'nav-icon', html: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[m.id]}</svg>` }),
+        el('span', { class: 'nav-label', text: m.name }),
+        m.tag ? el('span', { class: 'nav-tag', text: m.tag }) : null
+      )));
+    if (isCollapsible) {
+      head.addEventListener('click', () => {
+        const next = moreOpen === '1' ? '0' : '1';
+        moreOpen = next;
+        localStorage.setItem(openKey, next);
+        renderNav(activeId);
+      });
+    }
+  }
+  nav.replaceChildren(...nodes);
 }
 
 function renderTabs(activeId) {
