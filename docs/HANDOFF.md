@@ -101,7 +101,7 @@ shuaishuai-nas/
    - 创建公开仓库并推送 74 个源文件；发布 `v1.0.0`，后发布 `v1.0.1`。
    - 安装包作为 **Release 附件**上传（不放进仓库，`.gitignore` 已排除 `dist/*.fpk`）。
 
-6b. **桌面网关改造（v1.0.3，仿牛管家 CowButler）**
+6b. **桌面网关改造（v1.0.3）**
    - 目标：fnOS 桌面点开在系统窗口内嵌、不暴露 8620 端口。
    - `server/index.js`：支持 `SS_SOCKET`（unix socket）+ `SS_BASE`（网关前缀剥离，`/app/shuaishuai`）+ HTML 注入 `<base>`/`app-base` meta；保留 `SS_PORT` 作 Docker/直连后备。
    - `web/index.html`、`web/login.html`、`web/ui.js`：改为相对路径 / `resolveApp()` 基址解析。
