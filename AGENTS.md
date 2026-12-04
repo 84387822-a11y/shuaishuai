@@ -16,7 +16,7 @@
 4. **安装包 `.fpk` 不进仓库**，作为 GitHub Release 附件发布。
 5. **版本唯一来源 `package.json`**；`fpk/manifest` 的 version 由打包注入。
 6. **JSON 用 UTF-8 无 BOM** 写，否则读取函数（如天气配置）会失败。
-7. **桌面网关模式（v1.0.4）**：fnOS 下走 unix socket（默认 `${TRIM_APPDEST}/app.sock`，与牛管家一致，`SS_SOCKET` 可覆盖）+ 网关前缀 `SS_BASE=/app/shuaishuai`，不再暴露 8620 端口；桌面打开为系统窗口内嵌。Docker / `npm start` 直连仍走 `SS_PORT`。`fpk/ui/config` 是 `type:iframe+gatewaySocket`，`fpk/manifest` 为 `os_min_version=1.2.1102`、`checkport=false`。**注意**：socket 建在应用 target 目录，若 app 用户（`shuaishuainas`）对该目录无写权限，会因权限失败而网关 Not Found——真机若见权限错误，需把 `run-as` 改为 `root`（牛管家即如此）并相应放开 verify 对 root 的检查。
+7. **桌面网关模式（v1.0.4）**：fnOS 下走 unix socket（默认 `${TRIM_APPDEST}/app.sock`，`SS_SOCKET` 可覆盖）+ 网关前缀 `SS_BASE=/app/shuaishuai`，不再暴露 8620 端口；桌面打开为系统窗口内嵌。Docker / `npm start` 直连仍走 `SS_PORT`。`fpk/ui/config` 是 `type:iframe+gatewaySocket`，`fpk/manifest` 为 `os_min_version=1.2.1102`、`checkport=false`。**注意**：socket 建在应用 target 目录，若 app 用户（`shuaishuainas`）对该目录无写权限，会因权限失败而网关 Not Found——真机若见权限错误，需把 `run-as` 改为 `root` 并相应放开 verify 对 root 的检查。
 8. 遵守 `docs/TASKS.md` 分工：**别和另一位 AI 同时改同一个文件**（当前分工：一人管 `server/`、一人管 `web/`）。
 
 ## 硬规则（重点）
