@@ -2495,16 +2495,13 @@ body { background: var(--bg); color: var(--text); }
    ================================================================== */
 .speed-panel {
   position: relative;
-  padding: 18px 18px;
-  border-radius: 20px;
-  border: 1px solid rgba(96, 165, 250, .22);
-  background:
-    radial-gradient(680px 320px at 18% -10%, rgba(59, 130, 246, .20), transparent 62%),
-    radial-gradient(560px 300px at 88% 8%, rgba(139, 92, 246, .16), transparent 60%),
-    linear-gradient(160deg, #0a1120 0%, #070c16 60%, #060a12 100%);
-  box-shadow: 0 18px 60px rgba(2, 8, 23, .55), inset 0 1px 0 rgba(148, 197, 255, .08);
+  padding: 16px 18px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: none;
   overflow: hidden;
-  color: #dbe7f7;
+  color: var(--text);
 }
 /* 网格底纹 + 扫描光 */
 .speed-panel::before {
@@ -2519,86 +2516,83 @@ body { background: var(--bg); color: var(--text); }
 }
 .speed-panel > * { position: relative; z-index: 1; }
 
-/* 圆环发光 */
-.speed-panel circle { filter: drop-shadow(0 0 10px rgba(56, 189, 248, .55)); }
-.speed-panel circle[stroke="var(--border)"],
-.speed-panel .ring-track { filter: none; }
+/* 圆环发光：跟随主题变量 */
+.speed-panel circle.ring-fg { filter: none; }
+.speed-panel circle.ring-bg { filter: none; }
 
-/* 面板内的文字统一浅色（不受浅色主题影响） */
+/* 面板内文字跟随主题变量 */
 .speed-panel .muted,
-.speed-panel .hint { color: #93a8c6; }
-/* 圆环里的 SVG 文字也要强制浅色，否则浅色主题下深字压深底看不见 */
-.speed-panel svg text { fill: #eaf3ff; }
-.speed-panel svg text[fill="var(--muted)"] { fill: #93a8c6; }
-.speed-panel svg text[fill="var(--accent)"] { fill: #7ee7c7; }
-.speed-panel circle[stroke="var(--border)"] { stroke: rgba(96, 165, 250, .16); }
+.speed-panel .hint { color: var(--muted); }
+.speed-panel svg text { fill: var(--text); }
+.speed-panel svg text[fill="var(--muted)"] { fill: var(--muted); }
+.speed-panel svg text[fill="var(--accent)"] { fill: var(--accent); }
 .speed-panel .speed-line-select,
 .speed-panel .input,
 .speed-panel .select {
-  background: rgba(10, 20, 36, .9) !important;
-  border-color: rgba(96, 165, 250, .28) !important;
-  color: #dbe7f7 !important;
+  background: var(--panel) !important;
+  border-color: var(--line) !important;
+  color: var(--text) !important;
 }
 
 /* 面板内统计卡：发光描边 + 半透明底 */
 .speed-panel .stat {
-  background: linear-gradient(180deg, rgba(23, 38, 62, .85), rgba(12, 21, 36, .85));
-  border: 1px solid rgba(96, 165, 250, .18);
-  border-radius: 14px;
-  box-shadow: inset 0 1px 0 rgba(148, 197, 255, .07);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: none;
 }
-.speed-panel .stat-value { color: #eaf3ff; text-shadow: 0 0 18px rgba(96, 165, 250, .35); }
-.speed-panel .stat-label { color: #8fa6c6; letter-spacing: .03em; }
-.speed-panel .stat-sub { color: #7ee7c7; }
+.speed-panel .stat-value { color: var(--text); text-shadow: none; }
+.speed-panel .stat-label { color: var(--muted); letter-spacing: 0; }
+.speed-panel .stat-sub { color: var(--text-2); }
 
 /* 按钮：霓虹渐变 */
 .speed-panel .btn-primary {
-  background: linear-gradient(135deg, #38bdf8, #6366f1);
-  border-color: transparent;
-  box-shadow: 0 10px 26px rgba(56, 189, 248, .35);
+  background: var(--accent);
+  border-color: var(--accent);
+  box-shadow: none;
   font-weight: 600;
 }
 .speed-panel .btn {
-  background: rgba(148, 197, 255, .08);
-  border-color: rgba(148, 197, 255, .22);
-  color: #dbe7f7;
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--text);
 }
-.speed-panel .btn:hover { background: rgba(148, 197, 255, .16); }
+.speed-panel .btn:hover { background: var(--line-2); }
 
 /* 分段控件 */
-.speed-panel .segmented { background: rgba(8, 16, 30, .8); border-color: rgba(96, 165, 250, .2); }
-.speed-panel .seg { color: #93a8c6; }
-.speed-panel .seg.active { background: rgba(56, 189, 248, .16); color: #eaf3ff; box-shadow: none; }
+.speed-panel .segmented { background: var(--panel); border-color: var(--line); }
+.speed-panel .seg { color: var(--text-2); }
+.speed-panel .seg.active { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
 
 /* 实际体验：发光数字 */
 .speed-experience {
   margin-top: 2px;
-  padding: 14px 16px;
-  border-radius: 14px;
-  border: 1px solid rgba(96, 165, 250, .18);
-  background: linear-gradient(180deg, rgba(23, 38, 62, .8), rgba(12, 21, 36, .8));
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--panel);
 }
 .speed-exp-head {
-  font-size: 11px; letter-spacing: .1em; color: #8fa6c6;
-  margin-bottom: 10px; text-transform: uppercase;
+  font-size: 11px; letter-spacing: 0; color: var(--muted);
+  margin-bottom: 8px; text-transform: none;
 }
 .speed-exp-row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 7px 0; font-size: 12.5px;
-  border-bottom: 1px dashed rgba(96, 165, 250, .12);
+  border-bottom: 1px solid var(--line-2);
 }
 .speed-exp-row:last-child { border-bottom: 0; }
-.speed-exp-label { color: #93a8c6; }
+.speed-exp-label { color: var(--text-2); }
 .speed-exp-value {
-  color: #7ee7c7; font-weight: 600;
-  text-shadow: 0 0 14px rgba(34, 229, 160, .3);
+  color: var(--text); font-weight: 600;
+  text-shadow: none;
   text-align: right;
 }
-/* 首行「实际体验」的结论用高亮色 */
-.speed-exp-row:first-child .speed-exp-value { color: #7dd3fc; text-shadow: 0 0 16px rgba(56, 189, 248, .4); }
+/* 首行「实际体验」的结论用主题色 */
+.speed-exp-row:first-child .speed-exp-value { color: var(--accent); text-shadow: none; }
 
-/* 曲线卡里的 svg 也在深底上更亮 */
-.speed-panel svg polyline { filter: drop-shadow(0 0 6px currentColor); }
+/* 曲线折线不再发光（跟随主题） */
+.speed-panel svg polyline { filter: none; }
 
 /* ---------------- 流量计费 ---------------- */
 .billing-day {

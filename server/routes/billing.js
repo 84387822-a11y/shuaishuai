@@ -56,12 +56,12 @@ function loadConfig() {
     const c = JSON.parse(fs.readFileSync(CFG_FILE, 'utf8'));
     const price = Number(c && c.pricePerGB);
     return {
-      enabled: c && c.enabled === false ? false : true, // 总开关，默认开
+      enabled: c && c.enabled === true ? true : false, // 总开关，默认关闭（省资源，需手动开启）
       pricePerGB: Number.isFinite(price) && price >= 0 ? price : 0, // 元 / GB；0 表示不计价
       quotaGB: Number.isFinite(Number(c && c.quotaGB)) && Number(c.quotaGB) > 0 ? Number(c.quotaGB) : 0, // 免费额度 GB；0=不限
     };
   } catch {
-    return { enabled: true, pricePerGB: 0, quotaGB: 0 };
+    return { enabled: false, pricePerGB: 0, quotaGB: 0 };
   }
 }
 

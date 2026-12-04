@@ -73,21 +73,22 @@ function ringGauge(label) {
   const c = 2 * Math.PI * r;
   const cx = size / 2;
   const svg = svgEl('svg', { width: size, height: size, viewBox: `0 0 ${size} ${size}` });
-  const bg = svgEl('circle', { cx, cy: cx, r, fill: 'none', stroke: 'var(--border)', 'stroke-width': 14 });
+  const bg = svgEl('circle', { class: 'ring-bg', cx, cy: cx, r, fill: 'none', stroke: 'var(--border)', 'stroke-width': 14 });
   const fg = svgEl('circle', {
+    class: 'ring-fg',
     cx, cy: cx, r, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 14,
     'stroke-linecap': 'round', transform: `rotate(-90 ${cx} ${cx})`,
     'stroke-dasharray': `0 ${c}`,
   });
 
-  // 阶段提示（下载中 / 上传中 / 完成）
+  // 阶段提示（下载中 / 上传中 / 完成）——深色面板，文字固定浅色
   const stage = svgEl('text', {
     x: cx, y: cx - 54, 'text-anchor': 'middle', fill: 'var(--muted)',
     style: 'font-size:10.5px;letter-spacing:.08em',
   });
   stage.textContent = '就绪';
 
-  // 主数字（Mbps）
+  // 主数字（Mbps）——深层面板固定浅色
   const text = svgEl('text', {
     x: cx, y: cx + 8, 'text-anchor': 'middle', fill: 'var(--text)',
     style: 'font-size:36px;font-weight:700;font-variant-numeric:tabular-nums',
@@ -116,7 +117,7 @@ function ringGauge(label) {
       const v = Math.max(0, Number(mbps) || 0);
       const pct = Math.min(1, v / MAX_GAUGE);
       fg.setAttribute('stroke-dasharray', `${(c * pct).toFixed(2)} ${c}`);
-      text.textContent = v >= 100 ? v.toFixed(0) : v.toFixed(1);
+      text.textContent = Number.isFinite(v) && v > 0 ? v.toFixed(2) : '0';
       mbs.textContent = `≈ ${(v / 8).toFixed(1)} MB/s`;
       if (opts.stage !== undefined) stage.textContent = opts.stage || '就绪';
     },
@@ -128,6 +129,7 @@ function curveChart() {
   const w = 560;
   const h = 160;
   const svg = svgEl('svg', { width: '100%', height: h, viewBox: `0 0 ${w} ${h}`, preserveAspectRatio: 'none' });
+  // 深色面板固定浅色系（不跟随站点主题，避免白天模式下深底变浅字/浅线看不清）
   const grid = svgEl('g', { stroke: 'var(--border)', 'stroke-width': 1 });
   for (let i = 1; i <= 3; i += 1) {
     const y = (h / 4) * i;
@@ -225,12 +227,13 @@ function speedTab() {
             mode.value,
             (v) => { mode.value = v; }
           ))),
-      el('div', { class: 'speed-right' }, peek, latencyRow, expBox)),
+      el('div', { class: 'speed-right' }, peek, expBox)),
     card('实时曲线', '蓝色为下行，绿色为上行', curve.node)
   );
 
   let timer = null;
   let taskId = null;
+  let pings = null; // 延迟/抖动/丢包（start 时测一次，render 并入右列六卡）
 
   function render(d) {
     const down = Number(d.downMbps || 0);
@@ -239,7 +242,7 @@ function speedTab() {
     const phase = d.phase || '';
     const isUp = phase === 'upload';
     const shown = isUp ? up : down;
-    const stageText = d.state === 'done' ? '测速完成'
+    const stageText = d.state === 'done' ? (up > 0 ? '测速完成 · 上行' : (down > 0 ? '测速完成 · 下行' : '测速完成'))
       : d.state === 'error' ? '测速失败'
         : d.state === 'cancelled' ? '已取消'
           : isUp ? '上传中…' : phase === 'download' ? '下载中…' : '准备中…';
@@ -249,12 +252,22 @@ function speedTab() {
     const downMB = (down / 8).toFixed(1);
     const upMB = (up / 8).toFixed(1);
     const upSub = d.upError ? `MB/s · ${d.upError}` : `${upMB} MB/s`;
-    // 右侧 6 张卡：两列 × 三行，铺满不留空
-    peek.replaceChildren(stats([
-      { label: d.live && !isUp ? '下载 DOWNLOAD（实时）' : '下载 DOWNLOAD', value: `${down.toFixed(1)}`, sub: `${downMB} MB/s` },
-      { label: '上传 UPLOAD', value: up ? `${up.toFixed(1)}` : '—', sub: upSub },
-      { label: '下行峰值', value: `${Number(d.downPeak || 0).toFixed(1)}`, sub: `${(Number(d.downPeak || 0) / 8).toFixed(1)} MB/s` },
-    ]));
+    // 最终六卡（两列×三行铺满）：上行放第一标「最终」，因为是最后测的方向
+    const p = pings || {};
+    const statsCards = [
+      { label: '上传 UPLOAD（最终）', value: up ? `${up.toFixed(2)}` : '—', sub: upSub },
+      { label: '下载 DOWNLOAD', value: `${down.toFixed(2)}`, sub: `${downMB} MB/s` },
+      { label: '下行峰值', value: `${Number(d.downPeak || 0).toFixed(2)}`, sub: `${(Number(d.downPeak || 0) / 8).toFixed(1)} MB/s` },
+      { label: '延迟 PING', value: p.latency == null ? '—' : `${p.latency}`, sub: 'ms' },
+      { label: '抖动 JITTER', value: p.jitter == null ? '—' : `${p.jitter}`, sub: 'ms' },
+      { label: '丢包 LOSS', value: `${p.loss ?? 0}`, sub: '%' },
+    ];
+    // 运行中：上行卡不带「最终」，下行改实时标签
+    if (d.state === 'running') {
+      statsCards[0].label = isUp ? '上传 UPLOAD（实时）' : (down ? '上传 UPLOAD' : '上传 UPLOAD');
+      if (!isUp) statsCards[1].label = '下载 DOWNLOAD（实时）';
+    }
+    peek.replaceChildren(stats(statsCards));
     lineInfo.textContent = `线路：${d.lineName || '—'} · ${d.streams || 4} 线程 · ↓ ${downMB} MB/s · ↑ ${upMB} MB/s`;
     trafficInfo.textContent = d.totalBytes
       ? `本次传输 ${fmtBytes(d.totalBytes)} · ${Number(d.steadySeconds || 0).toFixed(0)}s 有效采样`
@@ -304,13 +317,7 @@ function speedTab() {
       timer = setInterval(poll, 300);
       // 同时测一次延迟/抖动/丢包
       api('/api/speedtest/ping?count=10')
-        .then((p) => {
-          latencyRow.replaceChildren(stats([
-            { label: '延迟 PING', value: p.latency == null ? '—' : `${p.latency}`, sub: 'ms' },
-            { label: '抖动 JITTER', value: p.jitter == null ? '—' : `${p.jitter}`, sub: 'ms' },
-            { label: '丢包 LOSS', value: `${p.loss ?? 0}`, sub: '%' },
-          ]));
-        })
+        .then((p) => { pings = p; })
         .catch(() => { /* 忽略 */ });
     } catch (err) {
       toast('启动测速失败：' + (err.message || err), 'error');

@@ -1,6 +1,6 @@
 # AGENTS.md —— 给 AI 助手的项目规则（OpenCode 自动读取）
 
-**NAS助手**（`shuaishuai-nas`）：面向飞牛 fnOS 的本地 Web 工具箱。后端 Node.js 内置模块，前端原生 ES Module，**零第三方依赖、无框架、无构建**。当前版本 **1.0.7**，仓库 `github.com/84387822-a11y/shuaishuai-nas`。
+**NAS助手**（`shuaishuai-nas`）：面向飞牛 fnOS 的本地 Web 工具箱。后端 Node.js 内置模块，前端原生 ES Module，**零第三方依赖、无框架、无构建**。当前版本 **1.0.8**，仓库 `github.com/84387822-a11y/shuaishuai-nas`。
 
 参考全文：`docs/HANDOFF.md`（项目全貌）、`docs/OPENCODE.md`（接入）、`docs/TASKS.md`（协作分工）。
 
