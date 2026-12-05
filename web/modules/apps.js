@@ -88,7 +88,7 @@ function appCard(app) {
       : button('管理台', () => window.open(app.consoleUrl || 'https://login.tailscale.com/admin/machines', '_blank', 'noopener'));
   } else if (app.installed) {
     primary = button('启动', () => action(primary, async () => {
-      await api('/api/apps/action', { id: app.id, action: 'start' });
+      await api('/api/apps/action', { id: app.id, action: 'start' }, { timeout: 90 * 1000 });
       toast(`${app.name} 已启动`, 'ok');
       await loadCatalog();
     }));
@@ -161,12 +161,15 @@ function openDeploy(app) {
     ? input({ type: 'number', value: String(app.web.port), min: 1, max: 65535 })
     : null;
 
-  // 目录里声明的额外参数（管理员密码、Tailscale 密钥等），只允许这些 key
+  // 密码等敏感参数不再自动填充：由用户自己设置，避免「自动生成后忘记」。
+  // 需要随机值时，用户可点输入框旁的「随机生成」按钮（主动操作，且会明文显示）。
   const envItems = (app.envParams || []).map((param) => {
-    const generated = param.secret && !param.default ? randomPassword() : '';
-    const value = generated || param.default || '';
-    const box = input({ value, type: param.secret && !generated ? 'password' : 'text' });
-    return { param, input: box, generated };
+    const box = input({
+      value: param.default || '',
+      type: 'text',
+      placeholder: param.secret ? '请自行设置，例如 nas2026pass' : '',
+    });
+    return { param, input: box, generated: '' };
   });
 
   function buildParams() {
@@ -206,38 +209,122 @@ function openDeploy(app) {
     }
     const params = buildParams();
 
-    statusBox.replaceChildren(spinner('正在拉取镜像并启动，拉取失败会自动切换国内镜像，首次可能需要 1~3 分钟…'));
+    // 必填参数校验：例如 LibreTV 必须自己设置访问密码，空着直接拦下
+    for (const item of envItems) {
+      if (item.param.required && !String(item.input.value || '').trim()) {
+        toast(`请先填写「${item.param.label}」`, 'warn');
+        item.input.focus();
+        return;
+      }
+    }
+
     deployBtn.disabled = true;
     try {
-      const res = await api('/api/apps/deploy', params);
-      const links = [];
-      if (res.url) {
-        links.push(el('a', { class: 'btn btn-primary', href: res.url, target: '_blank', rel: 'noopener', text: '打开 ' + app.name }));
-      } else if (res.consoleUrl) {
-        links.push(el('a', { class: 'btn btn-primary', href: res.consoleUrl, target: '_blank', rel: 'noopener', text: '打开管理台' }));
+      const res = await api('/api/apps/deploy', params, { timeout: 30 * 1000 });
+
+      // 端口被占用：直接给建议端口，一键换端口后重新部署
+      if (!res.started && res.portBusy) {
+        statusBox.replaceChildren(
+          note(res.message, 'warn'),
+          res.suggestion
+            ? el('div', { class: 'form-actions' },
+                button(`改用端口 ${res.suggestion}`, () => {
+                  if (portInput) portInput.value = String(res.suggestion);
+                  statusBox.replaceChildren();
+                  deployBtn.click();
+                }, { variant: 'primary' }))
+            : null);
+        return;
       }
-      const mirrorNote = res.imageHost && res.imageHost !== '官方'
-        ? note(`镜像来源：${res.imageHost}${res.imageHost === '本地' ? '（本机已有缓存）' : '（自动切换国内加速源）'}`, 'info')
-        : null;
-      statusBox.replaceChildren(
-        note('部署成功，容器已经启动。', 'ok'),
-        mirrorNote,
-        ...links,
-        res.url ? null : note('该应用没有 Web 界面，请在管理台确认设备或运行状态。', 'info')
-      );
-      toast(`${app.name} 部署成功`, 'ok');
-      // 通知页面刷新列表 —— 弹窗作用域不直接调用页面的 loadCatalog，避免作用域问题
-      window.dispatchEvent(new CustomEvent('apps:refresh'));
+      if (!res.started && res.lowDisk) {
+        statusBox.replaceChildren(note(res.message, 'warn'));
+        return;
+      }
+      if (!res.started) {
+        statusBox.replaceChildren(note(res.message || '未开始部署', 'warn'));
+        return;
+      }
+
+      await watchDeploy(res.jobId);
     } catch (err) {
-      // 把后端 docker compose 的真实报错（err.detail）也显示出来，而不是只留一句「部署失败」
-      statusBox.replaceChildren(
-        note('部署失败：' + err.message, 'error'),
-        err.detail ? codeBlock(err.detail, { title: 'docker compose 输出', lang: 'text' }) : null
-      );
+      showDeployError(err.message, err.detail || '');
     } finally {
       deployBtn.disabled = false;
     }
   }), { block: true });
+
+  /** 轮询后台部署任务，把阶段、已用时和镜像源尝试记录实时显示出来。 */
+  async function watchDeploy(jobId) {
+    const startedAt = Date.now();
+    const box = el('div', { style: { display: 'grid', gap: '6px' } });
+    statusBox.replaceChildren(box);
+
+    const phaseText = (s) => ({
+      pull: '正在拉取镜像',
+      up: '正在启动容器',
+      done: '部署完成',
+      error: '部署失败',
+    }[s.phase] || '处理中');
+
+    let lastPhase = '';
+    while (Date.now() - startedAt < 30 * 60 * 1000) {
+      let s;
+      try {
+        s = await api('/api/apps/deploy/status?job=' + encodeURIComponent(jobId), undefined, { timeout: 15000 });
+      } catch {
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+      if (!s.found) {
+        showDeployError('任务丢失', s.message || '');
+        return;
+      }
+
+      const secs = Math.round((s.elapsed || 0) / 1000);
+      lastPhase = s.phase;
+      box.replaceChildren(
+        el('div', { class: 'form-actions' },
+          spinner(phaseText(s) + '…'),
+          el('span', { class: 'hint', text: `已用时 ${secs} 秒` })),
+        s.step ? el('div', { class: 'hint', text: '当前：' + s.step }) : null,
+        s.attempts && s.attempts.length
+          ? codeBlock(s.attempts.join('\n'), { title: '镜像源尝试记录（实时）', lang: 'text' })
+          : null,
+        note('首次部署要下载镜像，可能需要几分钟，请保持页面打开；关掉也不影响后台继续。', 'info'));
+
+      if (s.phase === 'done') {
+        const r = s.result || {};
+        const links = [];
+        if (r.url) links.push(el('a', { class: 'btn btn-primary', href: r.url, target: '_blank', rel: 'noopener', text: '打开 ' + app.name }));
+        if (!r.url && r.consoleUrl) links.push(el('a', { class: 'btn btn-primary', href: r.consoleUrl, target: '_blank', rel: 'noopener', text: '打开管理台' }));
+        statusBox.replaceChildren(
+          note('部署成功，容器已经启动。', 'ok'),
+          r.imageHost && r.imageHost !== '官方'
+            ? note(`镜像来源：${r.imageHost}${r.imageHost === '本地' ? '（本机已有缓存）' : '（已自动使用国内加速源）'}`, 'info')
+            : null,
+          ...links,
+          r.url ? null : note('该应用没有 Web 界面，请在管理台确认设备或运行状态。', 'info'));
+        toast(`${app.name} 部署成功`, 'ok');
+        window.dispatchEvent(new CustomEvent('apps:refresh'));
+        return;
+      }
+      if (s.phase === 'error') {
+        showDeployError(s.error || '部署失败', s.detail || '');
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    showDeployError('部署耗时过长', `已等待 30 分钟仍未完成（最后阶段：${lastPhase || '未知'}）。可在 NAS 上用 docker compose logs 查看进度，或点重试。`);
+  }
+
+  function showDeployError(message, detail) {
+    statusBox.replaceChildren(
+      note('部署失败：' + message, 'error'),
+      detail ? codeBlock(detail, { title: '失败详情（含每个镜像源的尝试记录）', lang: 'text' }) : null,
+      el('div', { class: 'form-actions' },
+        button('重试部署', () => deployBtn.click(), { variant: 'primary' }),
+        el('span', { class: 'hint', text: '参数已保留，重试会重新尝试全部镜像源。' })));
+  }
 
   const previewBtn = el('button', {
     class: 'mini',
@@ -247,6 +334,17 @@ function openDeploy(app) {
       preview.replaceChildren(codeBlock(res.compose, { title: 'docker-compose.yml' }));
     }),
   });
+
+  // 自定义镜像加速地址：某些网络下内置加速源都不可用时的兜底
+  const mirrorInput = input({ value: '', placeholder: '可选，如 ghcr.dockerproxy.net' });
+  const saveMirrorBtn = button('保存', () => action(saveMirrorBtn, async () => {
+    const res = await api('/api/apps/settings', { mirror: String(mirrorInput.value || '').trim() });
+    mirrorInput.value = res.mirror || '';
+    toast(res.mirror ? `已保存加速地址：${res.mirror}` : '已清空自定义加速地址', 'ok');
+  }), { variant: 'ghost' });
+  api('/api/apps/settings')
+    .then((s) => { mirrorInput.value = s.mirror || ''; })
+    .catch(() => { /* 读不到就用内置加速源 */ });
 
   overlay.appendChild(el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' },
     el('div', { class: 'modal-head' },
@@ -262,13 +360,23 @@ function openDeploy(app) {
         el('span', { class: 'step' }, el('b', { text: '3' }), '点部署，等它跑完')),
       field('应用数据目录（可留空）', dataInput, '留空会用应用私有目录，新手不用先去授权；填路径则必须在授权目录内'),
       app.needsMedia ? field(app.mediaLabel || '媒体目录', mediaInput, '选择你已有的媒体文件夹，容器只读挂载') : null,
-      ...envItems.map(({ param, input: box, generated }) =>
-        field(param.label, box, (generated ? `已生成随机密码：${generated}，请复制保存。` : '') + (param.hint || ''))),
+      ...envItems.map(({ param, input: box }) =>
+        field(param.label, param.secret
+          ? el('div', { class: 'port-row' },
+              box,
+              button('随机生成', () => { box.value = randomPassword(); box.focus(); }, { variant: 'ghost' }))
+          : box,
+        (param.required ? '必填；' : '') + (param.hint || ''))),
       app.web
         ? field('访问端口', el('div', { class: 'port-row' }, portInput, suggestBtn), '被占用就点「自动选端口」')
         : note('该应用没有 Web 界面，部署后在管理台查看状态。', 'info'),
       el('details', { class: 'modal-advanced' },
-        el('summary', { text: '高级：查看生成的 docker-compose.yml' }),
+        el('summary', { text: '高级：镜像加速 / 查看生成的 docker-compose.yml' }),
+        field('镜像加速地址（可选）',
+          el('div', { class: 'port-row' },
+            mirrorInput,
+            saveMirrorBtn),
+          '拉不动官方镜像时填写你自己的加速地址（如 ghcr.dockerproxy.net），部署时会最先尝试；留空则只用内置加速源'),
         previewBtn,
         preview),
       statusBox),

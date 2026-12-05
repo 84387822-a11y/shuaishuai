@@ -29,7 +29,7 @@ export async function render(root) {
   const pickedHint = el('span', { class: 'hint clean-picked', text: '' });
 
   root.append(
-    card('系统清理', '只清理安全项：Docker 悬空镜像 / 构建缓存 / 已停止容器 / 悬空网络 / 悬空数据卷 / 容器日志截断，7 天前的系统日志与临时文件',
+    card('系统清理', '只清理安全项：Docker 悬空镜像 / 构建缓存 / 已停止容器 / 悬空网络 / 悬空数据卷 / 容器日志截断',
       el('div', { class: 'set-row' }, scanBtn, runBtn, pickedHint,
         el('span', { class: 'hint', text: '点卡片即可勾选；标「需确认」的默认不勾选，执行前会再确认一次。' }))),
     summary,
@@ -38,7 +38,7 @@ export async function render(root) {
     el('details', { class: 'clean-note' },
       el('summary', { text: '清理边界与风险说明' }),
       el('ul', { class: 'clean-list' },
-        el('li', { text: '只删除「安全清理」项：Docker 悬空镜像、构建缓存、已停止容器、7 天前的临时文件与系统日志归档。' }),
+        el('li', { text: '只删除「安全清理」项：Docker 悬空镜像、构建缓存、已停止容器、悬空网络与数据卷、容器日志截断。' }),
         el('li', { text: '标「需确认」的条目默认不勾选，需要你手动选中才会清理。' }),
         el('li', { text: '不会删除任何应用数据目录、共享目录或正在运行容器使用中的文件。' })))
   );

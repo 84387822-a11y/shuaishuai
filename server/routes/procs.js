@@ -65,20 +65,8 @@ async function top() {
   return { items, services, ports };
 }
 
-async function kill(ctx) {
-  const pid = Number(ctx.body && ctx.body.pid);
-  if (!Number.isInteger(pid) || pid <= 1) throw badRequest('pid 不合法');
-  if (process.platform !== 'linux') throw badRequest('当前环境不支持结束进程');
-  const ps = await run('ps', ['-p', String(pid), '-o', 'comm='], { timeout: 5000 });
-  const comm = String(ps.stdout || '').trim();
-  if (!comm) throw badRequest('进程不存在：' + pid);
-  if (PROTECTED.test(comm)) throw badRequest('受保护进程，拒绝结束：' + comm);
-  const r = await run('kill', ['-TERM', String(pid)], { timeout: 5000 });
-  if (r.code !== 0) throw badRequest('结束失败：' + String(r.stderr || '').slice(0, 120));
-  return { pid, name: comm, signal: 'TERM' };
-}
-
+// 说明：本应用以非 root（包用户）运行，发送信号结束他人进程需要 root 权限，
+// 该能力已按安全要求移除，页面仅保留只读的进程/服务/端口查看。
 module.exports = [
   ['GET', '/api/procs', top],
-  ['POST', '/api/procs/kill', kill],
 ];

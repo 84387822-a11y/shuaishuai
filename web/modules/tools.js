@@ -801,6 +801,11 @@ function expressTab() {
 
   async function refreshOne(bind) {
     const key = keyInput.value.trim();
+    // 绑定行刷新同样持久化 Key，避免“只读当前输入框、刷新后就丢”的不一致（与 query() 提交时行为一致）；
+    // 仅在非空时写入，避免用空值覆盖掉已保存的 Key
+    if (key) {
+      try { localStorage.setItem(EXPRESS_KEY_STORE, key); } catch { /* ignore */ }
+    }
     const data = await api('/api/tools/express', { num: bind.num, com: bind.com, key });
     if (data.needKey) {
       bindResults.set(bind.num, { needKey: true, url: data.url, updatedAt: new Date().toISOString() });

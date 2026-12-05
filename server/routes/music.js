@@ -16,7 +16,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 
-const { run, findBin, resolveUserPath, isWithin, safeChild, str, int, bool, badRequest, HttpError, ROOTS } = require('../lib/util');
+const { run, findBin, resolveUserPath, isWithin, isUnrestricted, safeChild, str, int, bool, badRequest, HttpError, ROOTS } = require('../lib/util');
 const { walk, AUDIO_EXT } = require('../lib/scan');
 
 /** 可转码为 MP3 的音频扩展名（MP3 本身不需要转换）。 */
@@ -54,22 +54,37 @@ function ffmpegStatus() {
 /** 生成输出路径：<所在目录>/mp3/<原名>.mp3，并校验落在授权目录内。 */
 function outputTarget(fromReal) {
   const dir = path.dirname(fromReal);
-  const outDir = path.join(dir, 'mp3');
-  const anc = outDir;
-  let real, realAnc;
+  let realAnc;
   try {
     realAnc = fs.realpathSync(dir);
-    if (!ROOTS.some((r) => isWithin(realAnc, r))) {
+    // 「全盘访问」时不要求落在某个授权根内，与 resolveUserPath 口径一致
+    if (!isUnrestricted() && !ROOTS.some((r) => isWithin(realAnc, r))) {
       throw new HttpError(403, '源文件所在目录不在授权目录内');
     }
-    real = path.join(realAnc, 'mp3');
-    if (!ROOTS.some((r) => isWithin(real, r))) {
-      throw new HttpError(403, '输出目录越界');
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw badRequest(`无法解析源目录：${err.message}`);
+  }
+
+  const outDir = path.join(realAnc, 'mp3');
+  // 输出目录若已存在，必须 resolve 到真实目标并再次校验：
+  // 防止它是“指向授权区外的符号链接”，被 mkdir/写入时写到界外。
+  let real;
+  try {
+    if (fs.existsSync(outDir)) {
+      real = fs.realpathSync(outDir);
+      if (!fs.statSync(real).isDirectory()) throw new HttpError(403, '输出目录 mp3 不是文件夹');
+    } else {
+      real = outDir; // 尚不存在：由 convert 创建真实目录，天然在授权区内
     }
   } catch (err) {
     if (err instanceof HttpError) throw err;
     throw badRequest(`无法解析输出目录：${err.message}`);
   }
+  if (!isUnrestricted() && !ROOTS.some((r) => isWithin(real, r))) {
+    throw new HttpError(403, '输出目录越界');
+  }
+
   const base = path.basename(fromReal, path.extname(fromReal));
   const file = safeChild(real, `${base}.mp3`);
   return { outDir: real, file };

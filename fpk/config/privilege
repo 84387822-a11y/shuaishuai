@@ -1,6 +1,8 @@
 {
   "defaults": {
-    "run-as": "root"
+    "run-as": "package"
   },
+  "username": "shuaishuai",
+  "groupname": "shuaishuai",
   "join-groups": ["disk", "docker"]
 }

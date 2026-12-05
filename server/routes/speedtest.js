@@ -74,7 +74,7 @@ async function ping(ctx) {
   const samples = [];
   let lost = 0;
   for (let i = 0; i < count; i += 1) {
-    const ms = await tcpProbe(host, String(host).includes(':') ? 443 : 443);
+    const ms = await tcpProbe(host);
     if (ms == null) lost += 1;
     else samples.push(ms);
   }

@@ -65,7 +65,7 @@ export async function render(root) {
 
   root.append(
     card('概览', '当前版本与运行状态',
-      el('div', { class: 'info-grid' },
+      el('div', { class: 'info-grid info-grid-2' },
         el('div', { class: 'info-item' },
           el('span', { class: 'info-label', text: '版本' }),
           el('span', { class: 'info-value', text: 'v' + ((system && system.app && system.app.version) || '—') })),

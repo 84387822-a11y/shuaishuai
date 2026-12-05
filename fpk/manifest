@@ -1,19 +1,18 @@
 appname         = shuaishuai
-version         = 1.0.10
+version         = 1.0.9
 display_name    = NAS助手
-desc            = 飞牛 fnOS 上的一体化本地运维工具箱：<b>一键体检</b>汇总磁盘、内存、负载与 SMART；<b>系统清理</b>回收 Docker 悬空镜像、构建缓存与旧日志；<b>网络诊断</b>含连通性、带宽测速、流量与路由追踪；<b>安全防护</b>检查 SSH、账号、对外端口与防火墙；另有<b>服务进程</b>、<b>Docker</b> 治理、<b>硬盘存储</b>、<b>文件管理</b>、<b>应用中心</b>、<b>监控仪表盘</b>与常用小工具。<br>全部在本机运行，数据不上传、零第三方依赖；清理、停止容器、结束进程等操作执行前都会二次确认。<br>文件浏览与统计仅限 fnOS「应用设置 → 可访问的文件」授权的目录。
+desc            = 飞牛 fnOS 上的一体化本地运维工具箱：<b>一键体检</b>汇总磁盘、内存、负载、阵列、网络、关键服务与安全基线；<b>系统清理</b>回收 Docker 悬空镜像、构建缓存、已停止容器、悬空网络/数据卷与容器日志；<b>网络诊断</b>含连通性、带宽测速、流量统计与路由追踪；<b>安全防护</b>检查 SSH 配置、账号与对外监听端口；另有<b>服务进程</b>查看、<b>Docker</b> 治理、<b>硬盘存储</b>、<b>文件管理</b>、<b>应用中心</b>一键部署、<b>监控仪表盘</b>与常用小工具。<br>全部在本机运行，数据不上传、零第三方依赖；清理与容器操作执行前都会二次确认。<br>文件浏览与统计仅限 fnOS「应用设置 → 可访问的文件」授权的目录。<br>应用以独立包用户运行（非 root），仅按需加入 disk、docker 附加组；不提供结束他人进程、防火墙规则检测、失败登录统计、系统日志清理等需要 root 的功能。硬盘 SMART 需要在「硬盘存储」页且设备支持时才可读取，读不到时会明确说明原因，不影响其它功能。
 source          = thirdparty
 maintainer      = 统帅帅
 maintainer_url  = https://github.com/84387822-a11y/shuaishuai-nas
 distributor     = 统帅帅
 platform        = x86
 os_min_version  = 1.2.1102
-install_type    = root
 desktop_uidir   = ui
 desktop_applaunchname = shuaishuai.main
 service_port    = 8620
 checkport       = false
 ctl_stop        = true
 install_dep_apps = nodejs_v22
-changelog       = v1.0.9：自动更新修复——appcenter-cli 安装成功后自动 stop/start 应用使其生效（此前只替换文件不重启，界面停留在旧版本号，误以为卡住）；已安装待重启时会明确提示。含 v1.0.8：测速面板跟随主题（白天白底黑字）、数值两位小数、流量计费默认关闭；含 v1.0.7：自动更新改用 systemd-run 独立 unit + 失败时展示日志
+changelog       = v1.0.9：按审核要求整改——改为独立包用户运行（run-as=package），不再使用 root，仅按需加入 disk/docker 附加组；移除所有需 root 的功能（结束进程、防火墙检测、失败登录、journald 与 /var/log 与 /tmp 清理、应用内自动安装更新改为跳转下载）；取消强制安装到系统分区；应用介绍与各页说明已与实际能力逐条对齐。新功能与优化：应用中心一键部署重做（后台任务+实时进度、镜像站优先、支持自定义加速地址、部署后健康检查、全端口预检）、带宽测速置顶并优化展示、流量计费保留两位小数与采样状态提示、端口占用暴露范围四级判定、状态徽章配色修复、全新 LOGO。下架柠檬音乐。
 checksum        = 6b76f305c692265075f5e1621d9cc7fb

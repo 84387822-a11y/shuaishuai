@@ -383,24 +383,20 @@ function spawnInstall(file) {
 }
 
 async function install(ctx) {
-  // 先确认确实有新版本，避免误装
+  // 本应用以非 root（包用户）运行：appcenter-cli install-fpk 需要 root，
+  // 因此不再在应用内自动安装。这里只做版本检查，并引导到 Releases 手动下载。
   const latest = await fetchLatest();
   const current = currentVersion();
   if (!isNewer(latest.tag, current)) {
     return { started: false, current, latest: normalize(latest.tag), message: '当前已是最新版本' };
   }
 
-  const dl = await downloadFpk(latest.tag);
-  spawnInstall(dl.file);
-  cache = { ts: 0, data: null };
-
   return {
-    started: true,
+    started: false,
     current,
     target: normalize(latest.tag),
-    file: dl.file,
-    size: dl.size,
-    message: '已开始安装，应用会自动重启，请稍等片刻后刷新页面',
+    releases: RELEASES_URL,
+    message: `发现新版本 v${normalize(latest.tag)}。本工具以非 root 运行，不支持自动安装，请到 GitHub Releases 下载 .fpk 后到应用中心手动安装。`,
   };
 }
 

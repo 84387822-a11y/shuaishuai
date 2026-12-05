@@ -77,15 +77,13 @@ function scanInstalled() {
 async function list() {
   // 演示/预览模式给几条示例，方便看效果（真机走实际扫描）
   if (process.env.SS_DEMO === '1') {
-    return {
-      demo: true,
-      apps: [
-        { appname: 'jellyfin', name: 'Jellyfin', version: '10.9.11' },
-        { appname: 'alist', name: 'AList', version: '3.30.0' },
-        { appname: 'qbittorrent', name: 'qBittorrent', version: '4.6.2' },
-        { appname: 'uptime-kuma', name: 'Uptime Kuma', version: '1.23' },
-      ],
-    };
+    const apps = [
+      { appname: 'jellyfin', name: 'Jellyfin', version: '10.9.11' },
+      { appname: 'alist', name: 'AList', version: '3.30.0' },
+      { appname: 'qbittorrent', name: 'qBittorrent', version: '4.6.2' },
+      { appname: 'uptime-kuma', name: 'Uptime Kuma', version: '1.23' },
+    ];
+    return { demo: true, apps, count: apps.length };
   }
 
   const apps = scanInstalled();

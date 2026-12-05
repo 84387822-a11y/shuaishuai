@@ -990,6 +990,13 @@ async function express(ctx) {
     status: it.status || null,
   }));
 
+  // 防御快递100 返回异常 updateTime（如“null”“unknown”）导致 new Date(...).toISOString() 抛 RangeError → 500
+  const updatedAt = (() => {
+    if (!json.updateTime) return new Date().toISOString();
+    const t = new Date(json.updateTime);
+    return Number.isNaN(t.getTime()) ? new Date().toISOString() : t.toISOString();
+  })();
+
   return {
     needKey: false,
     num,
@@ -1000,7 +1007,7 @@ async function express(ctx) {
     message: json.message || '',
     url,
     timeline,
-    updatedAt: json.updateTime ? new Date(json.updateTime).toISOString() : new Date().toISOString(),
+    updatedAt,
     hint: '物流轨迹由快递100 提供（你填的 Key）。结果仅供参考；跳官方查单页始终可用。',
   };
 }

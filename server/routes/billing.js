@@ -20,6 +20,8 @@ const CFG_FILE = path.join(DATA_DIR, 'billing-config.json');
 const INTERVAL_MS = 60 * 1000;
 // 两个采样基准点都保存，防止某个瞬间 /proc 读取失败时误把一个大值算成流量
 let prev = null; // { at: ms, data: { iface: {rx,tx} } }
+// 采样运行状态：用于界面显示「是否真的采到数据」，避免用户看到 0 以为功能坏了
+const sampling = { samples: 0, rounds: 0, lastAt: 0, lastDeltaBytes: 0, lastError: '' };
 let config = loadConfig();
 let timer = null; // 后台采样定时器；关闭时置 null，真正停止以省资源
 
@@ -38,7 +40,16 @@ function dayFile(dayKey) {
 
 function loadDay(dayKey) {
   try {
-    return JSON.parse(fs.readFileSync(dayFile(dayKey), 'utf8'));
+    const raw = JSON.parse(fs.readFileSync(dayFile(dayKey), 'utf8'));
+    // 结构归一化：历史文件可能缺 total / ifaces，直接累加会抛错（原本被静默吞掉 → 看起来「不统计」）
+    return {
+      day: dayKey,
+      ifaces: (raw && raw.ifaces && typeof raw.ifaces === 'object') ? raw.ifaces : {},
+      total: {
+        rx: Number(raw && raw.total && raw.total.rx) || 0,
+        tx: Number(raw && raw.total && raw.total.tx) || 0,
+      },
+    };
   } catch {
     return { day: dayKey, ifaces: {}, total: { rx: 0, tx: 0 } };
   }
@@ -93,13 +104,17 @@ function readNetDev() {
 function sample(nowMs) {
   const now = nowMs || Date.now();
   const snap = readNetDev();
-  if (!snap) return false; // 非 Linux 或 /proc 不可读
+  if (!snap) {
+    sampling.lastError = '读不到 /proc/net/dev（非 Linux 或无权限）';
+    return false; // 非 Linux 或 /proc 不可读
+  }
 
   if (prev) {
     const dt = (now - prev.at) / 1000; // 秒
     if (dt >= 1) {
       const dayKey = currentDayKey(new Date(now));
       const day = loadDay(dayKey);
+      let roundDelta = 0;
       for (const [name, cur] of Object.entries(snap)) {
         const before = prev.data[name];
         if (!before) continue;
@@ -113,9 +128,16 @@ function sample(nowMs) {
         day.ifaces[name].tx += dtx;
         day.total.rx += drx;
         day.total.tx += dtx;
+        roundDelta += drx + dtx;
       }
+      sampling.rounds += 1;
+      sampling.lastAt = now;
+      sampling.lastDeltaBytes = roundDelta;
+      if (roundDelta > 0) sampling.samples += 1;
+      sampling.lastError = '';
       if (prev.dayKey !== dayKey) {
-        // 跨天了：重置 prev 为当前快照，避免把昨天末到今天的差值算进新的一天
+        // 跨天了：把已累加到新一天的这一采样间隔也落盘，再重置 prev，避免这段时间流失
+        saveDay(dayKey, day);
         prev = { at: now, data: snap, dayKey };
         return true;
       }
@@ -156,8 +178,8 @@ function setEnabled(ctx) {
   return { ok: true, enabled: enable, running: Boolean(timer) };
 }
 
-// 模块加载/恢复：按配置自动启停定时器
-_startTimer();
+// 模块加载/恢复：按配置自动启停定时器（关闭状态不要擅自开启采样，省资源）
+if (config.enabled) _startTimer();
 
 /** 覆盖指定天数（含当日）的每日与月度统计。 */
 function summary(days) {
@@ -203,6 +225,9 @@ function summary(days) {
       overGB = gb > config.quotaGB ? gb - config.quotaGB : 0;
       cost = overGB * price;
     } else {
+      // 未设免费额度（quota 0 = 不限）→ 当前实现按全部用量计价；billableGB 随之保持一致，
+      // 避免出现“计费 0GB 却扣了钱”的自相矛盾
+      overGB = gb;
       cost = gb * price;
     }
   }
@@ -224,6 +249,14 @@ function summary(days) {
     today: list[n - 1] || null,
     daily: list,
     lastSampleAt: prev ? prev.at : 0,
+    sampling: {
+      rounds: sampling.rounds,
+      samplesWithTraffic: sampling.samples,
+      lastAt: sampling.lastAt,
+      lastDeltaBytes: sampling.lastDeltaBytes,
+      lastError: sampling.lastError,
+      intervalSec: Math.round(INTERVAL_MS / 1000),
+    },
   };
 }
 
@@ -242,7 +275,7 @@ const routes = [
   ['GET', '/api/billing', summary],
   ['POST', '/api/billing/config', setConfig],
   ['POST', '/api/billing/enable', setEnabled],
-  ['POST', '/api/billing/sample', sample],
+  ['POST', '/api/billing/sample', () => sample()],
 ];
 // 让后台定时器能直接调用采样（index.js 用 billing.sample() 定时差分）。
 // 挂在数组上 → Array.isArray 仍为 true，路由自动注册不受影响。

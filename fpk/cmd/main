@@ -78,6 +78,20 @@ start_app() {
 
   mkdir -p "${DATA_DIR}" 2>/dev/null
 
+  # 记录运行身份：应用中心要求以包用户（非 root）运行
+  log "running as $(id -un 2>/dev/null || echo '?') (uid $(id -u 2>/dev/null || echo '?'))"
+
+  # 统一网关会把 /app/<appname> 转发到 ${APP_DIR}/app.sock，
+  # 因此应用目录必须对当前运行用户可写，否则网关无法连上应用。
+  if [ ! -w "${APP_DIR}" ]; then
+    report_failure "应用目录不可写：${APP_DIR}（当前用户 $(id -un 2>/dev/null || echo '?')）。统一网关需要在该目录创建 app.sock，请确认目录归属与运行用户一致。"
+    return 1
+  fi
+  if [ ! -w "${DATA_DIR}" ]; then
+    report_failure "数据目录不可写：${DATA_DIR}（当前用户 $(id -un 2>/dev/null || echo '?')）。"
+    return 1
+  fi
+
   NODE_BIN=$(find_node) || true
   if [ -z "${NODE_BIN:-}" ]; then
     report_failure "缺少 Node.js 运行时（依赖 nodejs_v22），请在应用中心确认依赖已安装。"

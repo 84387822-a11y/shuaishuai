@@ -5,7 +5,8 @@
  *
  * 全部是「安全清理」，绝不碰应用数据 / 共享目录 / 运行中容器使用的文件：
  *   - Docker：悬空镜像、构建缓存、已停止容器、悬空网络、悬空数据卷、容器日志截断
- *   - 系统：7 天前的 journald 日志、/tmp 7 天前普通文件
+ *   - 容器：Docker 悬空镜像、构建缓存、已停止容器、容器日志截断
+ *   （系统日志 / /var/log / /tmp 清理需要 root，已按非 root 运行要求移除）
  *
  * 安全分级：safe=true → 默认勾选，可放心一键；
  *           safe=false → 标「需确认」，默认不勾选（网络/卷/镜像/容器日志涉及镜像或历史数据）。
@@ -94,85 +95,24 @@ async function dockerTargets() {
   return items;
 }
 
-/* ---------------- 系统日志 / 临时文件 ---------------- */
+/* ---------------- 系统日志 / 临时文件（已按非 root 运行要求移除） ---------------- */
 
-/** 统计 find 匹配到的文件总字节数（与清理条件完全一致，清多少就是多少）。 */
-async function findSize(args, maxFiles = 20000) {
-  const r = await run('find', [...args, '-printf', '%s\\n'], { timeout: 30000 });
-  const sizes = String(r.stdout || '').split('\n').map(Number).filter((n) => Number.isFinite(n) && n >= 0);
-  if (sizes.length === 0) return 0;
-  const sum = sizes.slice(0, maxFiles).reduce((a, b) => a + b, 0);
-  if (sum > 0) return sum;
-  return 0;
-}
-
-/** journald 当前占用（字节）。 */
-async function journalUsage() {
-  const jd = await run('journalctl', ['--disk-usage'], { timeout: 15000 });
-  const jm = /([\d.]+)\s*([KMG]?)B?/i.exec(String(jd.stdout || ''));
-  if (!jm) return 0;
-  const unit = { K: 1024, M: 1048576, G: 1073741824 }[jm[2].toUpperCase()] || 1;
-  return Math.round(Number(jm[1]) * unit);
-}
-
-const ROTATED_LOG_ARGS = ['/var/log', '-maxdepth', '2', '-type', 'f', '-mtime', '+7',
-  '-name', '*.gz', ',', '-name', '*.1', ',', '-name', '*.old', ',', '-name', '*.log.*'];
-const TMP_ARGS = ['/tmp', '-xdev', '-type', 'f', '-mtime', '+7'];
-
-/** journald 清理目标：默认保留最近 100MB，保证「列出来就能清出空间」。 */
-const JOURNAL_KEEP_MB = 100;
-const JOURNAL_MIN_MB = 150;
-
-/** 只统计会被删的量：journald 可清日志 + 7 天前的轮转日志 + 7 天前 /tmp 文件。 */
-async function logTargets() {
-  const items = [];
-  if (process.platform !== 'linux') return items;
-
-  // 1) journald 日志：占用超过阈值才列出，清理时保留最近 100MB
-  const jBytes = await journalUsage();
-  if (jBytes >= JOURNAL_MIN_MB * 1048576) {
-    items.push({
-      id: 'journal-logs',
-      title: '系统日志（journald）',
-      size: jBytes - JOURNAL_KEEP_MB * 1048576,
-      hint: `journalctl --vacuum-size=${JOURNAL_KEEP_MB}M（保留最近 ${JOURNAL_KEEP_MB}MB）`,
-      category: '应用与文件',
-      safe: false,
-      count: 1,
-    });
-  }
-
-  // 2) /var/log 里 7 天前的轮转归档（.gz / .1 / .old 等，syslog 等轮转产物，可安全删）
-  if (fs.existsSync('/var/log')) {
-    const rot = await findSize(ROTATED_LOG_ARGS);
-    if (rot >= 10 * 1024 * 1024) {
-      items.push({ id: 'rotated-logs', title: '旧轮转日志（/var/log）', size: rot, hint: '删除 7 天前的 .gz/.1/.old 日志', category: '应用与文件', safe: true, count: 1 });
-    }
-  }
-
-  // 3) /tmp 里 7 天前的普通文件（-xdev 不跨盘、不删目录）
-  if (fs.existsSync('/tmp')) {
-    const tmp = await findSize(TMP_ARGS);
-    if (tmp >= 10 * 1024 * 1024) {
-      items.push({ id: 'tmp', title: '临时文件（/tmp）', size: tmp, hint: '删除 7 天前的临时文件', category: '应用与文件', safe: true, count: 1 });
-    }
-  }
-
-  return items;
-}
+/**
+ * 说明：journald 清理（journalctl --vacuum-size）、/var/log 轮转日志删除、
+ * /tmp 文件删除都需要 root 权限。本应用以非 root（包用户）运行，
+ * 这三项目前无法可靠执行，因此已从清理目录中移除，只保留 Docker 相关清理
+ * （通过 docker 附加组完成，无需 root）。
+ */
 
 /**
  * 测量某个清理项「当前」占用，用于清理前后对比算真实释放量。
- * 与 logTargets/dockerTargets 使用同一套口径，保证数字可信。
+ * 与 dockerTargets 使用同一套口径，保证数字可信。
  */
 async function measureTarget(id) {
   if (process.env.SS_DEMO === '1') {
     const t = demoTargets().find((x) => x.id === id);
     return t ? (t.size || 0) : 0;
   }
-  if (id === 'journal-logs') return journalUsage();
-  if (id === 'rotated-logs') return findSize(ROTATED_LOG_ARGS);
-  if (id === 'tmp') return findSize(TMP_ARGS);
   const list = await dockerTargets();
   const hit = list.find((t) => t.id === id);
   return hit ? (hit.size || 0) : 0;
@@ -189,9 +129,6 @@ function demoTargets() {
     mk('docker-container-logs', '容器日志（截断）', 1240 * 1048576, '容器与镜像', false, 5, '截断容器日志到 0'),
     mk('docker-network', '悬空网络', 0, '容器与镜像', false, 3, 'docker network prune -f'),
     mk('docker-volumes', '悬空数据卷', 0, '容器与镜像', false, 2, 'docker volume prune -f'),
-    mk('journal-logs', '系统日志（journald）', 200 * 1048576, '应用与文件', false, 1, 'journalctl --vacuum-size=100M（保留最近 100MB）'),
-    mk('rotated-logs', '旧轮转日志（/var/log）', 40 * 1048576, '应用与文件', true, 1, '删除 7 天前的 .gz/.1/.old 日志'),
-    mk('tmp', '临时文件（/tmp）', 80 * 1048576, '应用与文件', true, 1, '删除 7 天前的临时文件'),
   ];
 }
 
@@ -202,7 +139,7 @@ async function scan() {
   if (process.env.SS_DEMO === '1') {
     targets = demoTargets();
   } else {
-    targets = [...(await dockerTargets()), ...(await logTargets())];
+    targets = await dockerTargets();
   }
   const total = targets.reduce((sum, t) => sum + (t.size || 0), 0);
 
@@ -228,7 +165,6 @@ async function scan() {
 const ALLOWED = new Set([
   'docker-images', 'docker-buildcache', 'docker-containers',
   'docker-network', 'docker-volumes', 'docker-container-logs',
-  'journal-logs', 'rotated-logs', 'tmp',
 ]);
 
 /** 截断所有容器的日志文件（保留容器运行，清空历史）。 */
@@ -295,18 +231,6 @@ async function execute(ctx) {
     } else if (id === 'docker-container-logs' && docker) {
       const res = await truncateAllContainerLogs(docker);
       ok = res.fail === 0; detail = res.detail;
-    } else if (id === 'journal-logs') {
-      // 保留最近 100MB：比「只删 7 天前」更确定能清出空间
-      const r = await run('journalctl', [`--vacuum-size=${JOURNAL_KEEP_MB}M`], { timeout: 60000 });
-      ok = r.code === 0; detail = String(r.stdout || r.stderr || '');
-    } else if (id === 'rotated-logs') {
-      // 只删 7 天前的轮转归档（.gz/.1/.old/.log.*），不动正在写的日志
-      const r = await run('find', [...ROTATED_LOG_ARGS, '-delete'], { timeout: 60000 });
-      ok = r.code === 0; detail = String(r.stdout || r.stderr || '');
-    } else if (id === 'tmp') {
-      // 只删 7 天前、且非目录的普通文件，-xdev 不跨盘
-      const r = await run('find', [...TMP_ARGS, '-delete'], { timeout: 60000 });
-      ok = r.code === 0; detail = String(r.stdout || r.stderr || '');
     } else {
       out.push({ id, ok: false, freed: 0, detail: '环境不支持（缺少 docker 或非 Linux）' });
       continue;

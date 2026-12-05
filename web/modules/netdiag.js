@@ -1,5 +1,5 @@
 /**
- * 网络诊断：连通性、带宽测速、流量统计、路由追踪、局域网设备。
+ * 网络诊断：带宽测速、连通性、流量统计、流量计费、路由追踪、局域网设备。
  * 全部为本机探测，不抓包、不改网络配置。
  */
 
@@ -67,7 +67,7 @@ function svgEl(name, attrs = {}) {
 }
 
 /** 圆环仪表：中央大数字（实时 Mbps）+ 换算 MB/s + 阶段提示 */
-function ringGauge(label) {
+function ringGauge() {
   const size = 220;
   const r = 92;
   const c = 2 * Math.PI * r;
@@ -88,28 +88,21 @@ function ringGauge(label) {
   });
   stage.textContent = '就绪';
 
-  // 主数字（Mbps）——深层面板固定浅色
+  // 主数字（Mbps）——跟随主题
   const text = svgEl('text', {
     x: cx, y: cx + 8, 'text-anchor': 'middle', fill: 'var(--text)',
     style: 'font-size:36px;font-weight:700;font-variant-numeric:tabular-nums',
   });
   text.textContent = '0';
 
-  // 单位
-  const unit = svgEl('text', {
-    x: cx, y: cx + 28, 'text-anchor': 'middle', fill: 'var(--muted)',
-    style: 'font-size:10.5px;letter-spacing:.12em',
-  });
-  unit.textContent = (label || 'Mbps').toUpperCase();
-
   // 换算后的 MB/s（参考图里的「≈ 22.8 MB/s」）
   const mbs = svgEl('text', {
-    x: cx, y: cx + 52, 'text-anchor': 'middle', fill: 'var(--accent)',
+    x: cx, y: cx + 36, 'text-anchor': 'middle', fill: 'var(--accent)',
     style: 'font-size:13px;font-weight:600',
   });
   mbs.textContent = '≈ 0.0 MB/s';
 
-  svg.append(bg, fg, stage, text, unit, mbs);
+  svg.append(bg, fg, stage, text, mbs);
 
   return {
     node: svg,
@@ -189,7 +182,7 @@ function connTab() {
 }
 
 function speedTab() {
-  const gauge = ringGauge('下行 Mbps');
+  const gauge = ringGauge();
   const curve = curveChart();
   const mode = { value: 'both' };
   const peek = el('div', { class: 'speed-stats' });
@@ -413,8 +406,9 @@ function lanTab() {
 
 export async function render(root) {
   root.append(tabs([
-    { label: '连通性', render: connTab },
+    // 带宽测速是最高频功能，放第一位（默认打开）
     { label: '带宽测速', render: speedTab },
+    { label: '连通性', render: connTab },
     { label: '流量统计', render: trafficTab },
     { label: '流量计费', render: billingTab },
     { label: '路由追踪', render: traceTab },

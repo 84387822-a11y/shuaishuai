@@ -1,5 +1,6 @@
 /**
- * 安全防护：只读安全检查（SSH、账号、对外端口、防火墙、失败登录），给出评分与建议。
+ * 安全防护：只读安全检查（SSH、账号、对外端口），给出评分与建议。
+ * 说明：防火墙规则与失败登录记录需要 root 才能读取，本工具以非 root 运行，故不提供。
  * 不修改任何系统配置，也不做扫描/隔离。
  */
 
@@ -24,7 +25,7 @@ export async function render(root) {
   const scanBtn = button('重新检查', () => action(scanBtn, run), { variant: 'primary' });
 
   root.append(
-    card('安全防护', '检查 SSH 配置、账号安全、对外端口、防火墙与失败登录；只读，不修改系统',
+    card('安全防护', '检查 SSH 配置、账号安全与对外端口；只读，不修改系统（防火墙/失败登录需 root，本工具不提供）',
       el('div', { class: 'set-row' }, scanBtn,
         el('span', { class: 'hint', text: '检查结果仅代表当前配置状态，不替代专业安全审计。' }))),
     out

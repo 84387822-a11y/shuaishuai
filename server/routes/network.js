@@ -474,13 +474,34 @@ async function httpProbe(ctx) {
 
   try {
     let response;
+    let current = target;
     try {
-      response = await fetch(target, {
-        method,
-        redirect: 'follow',
-        signal: controller.signal,
-        headers: { 'User-Agent': 'ShuaiShuaiNAS-Network/1.0' },
-      });
+      // 手动跟随重定向，每一跳都重新校验目标，防止被重定向到云元数据地址（169.254.169.254）。
+      // 正常网站的多级重定向行为与之前 redirect:'follow' 一致。
+      for (let hop = 0; hop < 6; hop += 1) {
+        response = await fetch(current, {
+          method,
+          redirect: 'manual',
+          signal: controller.signal,
+          headers: { 'User-Agent': 'ShuaiShuaiNAS-Network/1.0' },
+        });
+        const c = response.status;
+        const isRedirect = c === 301 || c === 302 || c === 303 || c === 307 || c === 308;
+        if (!isRedirect) break;
+        const location = response.headers.get('location');
+        if (!location) break;
+        try { await (response.body && response.body.cancel()); } catch { /* ignore */ }
+        let next;
+        try {
+          next = new URL(location, current);
+        } catch {
+          break; // 非法 Location，按当前 3xx 返回即可
+        }
+        if (next.protocol !== 'http:' && next.protocol !== 'https:') throw badRequest('重定向目标只支持 http/https');
+        if (next.username || next.password) throw badRequest('重定向目标不能包含用户名或密码');
+        rejectMetadata(next.hostname);
+        current = next;
+      }
     } catch (err) {
       throw fetchFailure(err);
     }

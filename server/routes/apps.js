@@ -11,6 +11,7 @@
 
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
+const https = require('node:https');
 const net = require('node:net');
 const path = require('node:path');
 
@@ -19,22 +20,90 @@ const {
 } = require('../lib/util');
 
 const APPS_DIR = path.join(DATA_DIR, 'apps');
+const APPS_CONFIG = path.join(DATA_DIR, 'apps-config.json');
+
+/** 应用中心设置：目前只有「自定义镜像加速地址」。 */
+function loadAppsConfig() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(APPS_CONFIG, 'utf8'));
+    return { mirror: typeof raw.mirror === 'string' ? raw.mirror : '' };
+  } catch {
+    return { mirror: '' };
+  }
+}
+
+function saveAppsConfig(patch) {
+  const next = { ...loadAppsConfig(), ...patch };
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(APPS_CONFIG, JSON.stringify(next, null, 2), 'utf8');
+  } catch { /* 写入失败时不阻塞部署 */ }
+  return next;
+}
+
+/** 校验自定义加速地址：只允许主机名[:端口]，避免被当成 URL/命令注入。 */
+function normalizeMirror(value) {
+  const raw = String(value || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  if (!raw) return '';
+  if (!/^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(raw)) {
+    throw badRequest('镜像加速地址格式不正确，应形如 ghcr.dockerproxy.net 或 192.168.1.10:5000');
+  }
+  return raw.toLowerCase();
+}
 const CACHE_FILE = path.join(DATA_DIR, 'releases-cache.json');
 const CACHE_TTL = 6 * 60 * 60 * 1000;
 
 // 拉不到官方源时按顺序尝试的国内镜像（前面快、后面兜底）
 // Docker Hub 镜像站只能代理 docker.io 的镜像，ghcr.io 必须用 ghcr 专用镜像。
+// 国内镜像站（按实测可用性排序，不可达的会在拉取前被探测跳过）
 const DOCKERHUB_MIRRORS = [
   'docker.1ms.run',
-  'docker.m.daocloud.io',
-  'docker.m.daocloud.net',
   'dockerproxy.net',
+  'docker.m.daocloud.io',
 ];
 const GHCR_MIRRORS = [
-  'ghcr.nju.edu.cn',
+  'ghcr.dockerproxy.net',
+  'ghcr.1ms.run',
   'ghcr.m.daocloud.io',
+  'ghcr.chenby.cn',
 ];
-const PULL_TIMEOUT = 60000;
+// 大镜像（如 lxserver）解压阶段就可能超过 1 分钟，60s 会在 Download complete 之后被强杀，
+// 造成「镜像其实已下载却被判失败」。放宽到 120s。
+const PULL_TIMEOUT = 120000;
+
+/**
+ * 探测镜像仓库是否可达（国内常无法直连 Docker Hub / GHCR）。
+ * 不可达时直接跳过该候选，避免每次部署先白等一个完整超时。
+ * 一次部署内缓存结果，避免重复探测。
+ */
+const reachCache = new Map();
+function registryReachable(host, timeoutMs = 4000) {
+  if (reachCache.has(host)) return reachCache.get(host);
+  const task = new Promise((resolve) => {
+    let settled = false;
+    const done = (ok) => { if (!settled) { settled = true; resolve(ok); } };
+    try {
+      const req = https.request({ host, port: 443, path: '/v2/', method: 'GET', timeout: timeoutMs }, (res) => {
+        res.resume();
+        done(true); // 200 / 401 / 403 都说明网络可达（仓库本来就要鉴权）
+      });
+      req.on('timeout', () => { req.destroy(); done(false); });
+      req.on('error', () => done(false));
+      req.end();
+    } catch {
+      done(false);
+    }
+  });
+  reachCache.set(host, task);
+  return task;
+}
+
+/** 从镜像引用里取出仓库主机名；没有主机段（如 nginx:latest）视为 Docker Hub 官方。 */
+function registryHostOf(ref) {
+  const first = String(ref || '').split('/')[0];
+  const isHost = first.includes('.') || first.includes(':') || first === 'localhost';
+  return isHost ? first : 'registry-1.docker.io';
+}
 
 /** 拆出镜像的仓库与路径，判断该用哪套镜像源。 */
 function splitImage(image) {
@@ -67,27 +136,37 @@ const MIRROR_UPSTREAM = {
   'docker.m.daocloud.io': 'docker.io',
   'docker.m.daocloud.net': 'docker.io',
   'dockerproxy.net': 'docker.io',
-  'ghcr.nju.edu.cn': 'ghcr.io',
   'ghcr.m.daocloud.io': 'ghcr.io',
 };
 
 function pullCandidates(image) {
   const info = splitImage(image);
-  const list = [{ ref: image, host: '官方', mirror: null }];
-  if (info.hub) {
-    for (const m of DOCKERHUB_MIRRORS) list.push({ ref: `${m}/${info.path}`, host: m, mirror: m });
-  } else if (info.ghcr) {
-    for (const m of GHCR_MIRRORS) list.push({ ref: `${m}/${info.path}`, host: m, mirror: m });
-  } else {
-    // 已经写死成国内镜像的条目：回退上游官方源
-    const upstream = MIRROR_UPSTREAM[info.registry];
-    if (upstream) {
-      const ref = upstream === 'docker.io'
-        ? (info.path.includes('/') ? info.path : 'library/' + info.path)
-        : `${upstream}/${info.path}`;
-      list.push({ ref, host: '上游 ' + upstream, mirror: null });
-    }
+  const list = [];
+  const push = (ref, host, mirror) => {
+    const norm = String(ref).toLowerCase();
+    if (list.some((x) => String(x.ref).toLowerCase() === norm)) return;
+    list.push({ ref, host, mirror: mirror || null });
+  };
+
+  // 已写死成国内镜像的条目：先试它自己，再回退官方
+  const mirrorUpstream = MIRROR_UPSTREAM[info.registry];
+  if (mirrorUpstream && !info.hub && !info.ghcr) {
+    push(image, '镜像站', info.registry);
+    const official = mirrorUpstream === 'docker.io'
+      ? (info.path.includes('/') ? `docker.io/${info.path}` : `docker.io/library/${info.path}`)
+      : `${mirrorUpstream}/${info.path}`;
+    push(official, '官方', null);
+    return list;
   }
+
+  // info.path 已包含 tag（如 librespark/libretv:latest）
+  // 国内网络下官方源经常「能连上但拉不动」，所以镜像站优先、官方最后兜底
+  if (info.hub) {
+    for (const m of DOCKERHUB_MIRRORS) push(`${m}/${info.path}`, m, m);
+  } else if (info.ghcr) {
+    for (const m of GHCR_MIRRORS) push(`${m}/${info.path}`, m, m);
+  }
+  push(image, '官方', null);
   return list;
 }
 
@@ -122,7 +201,7 @@ const CATALOG = [
     color: '#fb7185',
     desc: '洛雪音乐服务：音乐 API/Web 播放器服务端，含数据/日志/音乐/缓存目录，支持 Web 播放器登录保护',
     repo: '',
-    image: 'ghcr.nju.edu.cn/xcq0607/lxserver:latest',
+    image: 'ghcr.io/xcq0607/lxserver:latest',
     fallback: '1.0',
     container: 'lx-music',
     ports: [{ host: 9527, container: 9527, label: 'Web' }],
@@ -337,7 +416,7 @@ const CATALOG = [
     fallback: '1.0',
     container: 'pansou',
     ports: [
-      { host: 80, container: 80, label: 'Web' },
+      { host: 8083, container: 80, label: 'Web' },
       { host: 8888, container: 8888, label: '后端/API' },
     ],
     volumes: [{ kind: 'data', container: '/app/data' }],
@@ -347,7 +426,7 @@ const CATALOG = [
       { key: 'CHANNELS', label: 'TG 频道（逗号分隔）', default: '', hint: '留空使用默认频道' },
       { key: 'PROXY', label: '代理（可选）', default: '', hint: '如 socks5://192.168.1.10:1080' },
     ],
-    web: { port: 80, path: '/' },
+    web: { port: 8083, path: '/' },
   },
   {
     id: 'omnibox',
@@ -385,23 +464,11 @@ const CATALOG = [
         label: '访问密码',
         default: '',
         secret: true,
-        hint: '必填；留空可能无法启动（LibreTV 要求 PASSWORD 环境变量）',
+        required: true,
+        hint: '请自行设置登录密码（不自动生成，避免忘记）；LibreTV 要求必须设置 PASSWORD',
       },
     ],
     web: { port: 8080, path: '/' },
-  },
-  {
-    id: 'lemon-music',
-    name: '柠檬音乐',
-    category: 'FPK 应用',
-    icon: '🍋',
-    color: '#facc15',
-    desc: '飞牛 NAS 原生音乐工具（搜索/试听/下载），在 GitHub 下载 .fpk 后到应用中心手动安装',
-    githubUrl: 'https://github.com/jia070310/lemon-muisc',
-    link: {
-      url: 'https://github.com/jia070310/lemon-muisc/releases',
-      text: '前往 GitHub 下载安装',
-    },
   },
   {
     id: 'fnmedia-ext',
@@ -570,7 +637,13 @@ async function containers(bin) {
 
 function yamlValue(value) {
   const text = String(value);
-  if (/^[A-Za-z0-9_./:@%+-]+$/.test(text) && !/^[0-9]+$/.test(text)) return text;
+  if (/^[A-Za-z0-9_./:@%+-]+$/.test(text) && !/^[0-9]+$/.test(text)) {
+    // 这些形态不加引号会被 YAML 误解析（列表项/键值对/注释/布尔），一律引用
+    if (/^-/.test(text) || /:$/.test(text) || /:\s/.test(text) || /(^|\s)#/.test(text) || /^(true|false|null|yes|no|on|off)$/i.test(text)) {
+      return JSON.stringify(text);
+    }
+    return text;
+  }
   return JSON.stringify(text);
 }
 
@@ -619,7 +692,9 @@ function buildCompose(app, { dataRoot, mediaDir, port, extraEnv }) {
   if (app.ports && app.ports.length) {
     lines.push('    ports:');
     for (const p of app.ports) {
-      const host = Number(p.container) === Number(app.web && app.web.port) && port ? port : p.host;
+      // 用户改的是「Web 界面」的宿主端口：命中 web 端口对应的那条映射才替换宿主端口，
+      // 容器端口保持原样（否则 vaultwarden/filebrowser 的容器内 80 端口永远匹配不上 web.port，改端口会静默失效）。
+      const host = Number(p.host) === Number(app.web && app.web.port) && port ? port : p.host;
       const proto = p.proto === 'udp' ? '/udp' : '';
       lines.push(`      - "${host}:${p.container}${proto}"`);
     }
@@ -645,7 +720,8 @@ function buildCompose(app, { dataRoot, mediaDir, port, extraEnv }) {
   return lines.join('\n') + '\n';
 }
 
-function resolveParams(app, body) {
+function resolveParams(app, body, opts) {
+  const requireAll = !(opts && opts.requireAll === false);
   const port = int(body.port, '端口', { min: 1, max: 65535, fallback: app.web ? app.web.port : 8080 });
 
   // 没填数据目录时，默认放到应用自己的私有目录：
@@ -670,13 +746,22 @@ function resolveParams(app, body) {
 
   // 只接受目录里声明过的参数，避免用户往 compose 里塞任意环境变量
   const extraEnv = {};
-  if (app.envParams && body.extraEnv && typeof body.extraEnv === 'object') {
+  if (app.envParams) {
+    const provided = body.extraEnv && typeof body.extraEnv === 'object' ? body.extraEnv : {};
     for (const param of app.envParams) {
-      const raw = body.extraEnv[param.key];
-      if (raw === undefined || raw === null) continue;
-      const value = String(raw);
+      const raw = provided[param.key];
+      if (raw === undefined || raw === null) {
+        if (requireAll && param.required && !param.default) {
+          throw badRequest(`请填写「${param.label}」（该应用必须设置）`);
+        }
+        continue;
+      }
+      const value = String(raw).trim();
       if (value.length > 512 || /[\r\n]/.test(value)) {
         throw badRequest(`${param.label} 不合法`);
+      }
+      if (requireAll && param.required && !value && !param.default) {
+        throw badRequest(`请填写「${param.label}」（该应用必须设置）`);
       }
       if (value) extraEnv[param.key] = value;
     }
@@ -690,27 +775,72 @@ function resolveParams(app, body) {
 /* ------------------------------------------------------------------ */
 
 /**
- * 先试官方源拉镜像；失败就依次换国内加速源。
- * 返回最终可用于 compose 的 image 引用（官方源不行时替换成加速源前缀）。
+ * 依次尝试「镜像站 → 官方」拉取镜像。
+ * 返回最终可用于 compose 的 image 引用（可能被替换成镜像站前缀）。
+ * onProgress(text) 用于把每一步进度推给前端（部署进度可见）。
  */
-async function resolveImage(bin, app) {
+async function resolveImage(bin, app, onProgress) {
   const base = app.image;
   const log = [];
+  const customMirror = loadAppsConfig().mirror;
+  const say = (text) => {
+    log.push(text);
+    if (typeof onProgress === 'function') {
+      try { onProgress(text); } catch { /* 忽略回调异常 */ }
+    }
+  };
+
+  // 拉取结束后以「本地实际是否存在该镜像」为准：
+  // docker pull 在最后解压阶段超时被 kill 时退出码非 0，但镜像可能已经落地，
+  // 只看退出码会误判失败，进而让 compose up 又去访问已挂的镜像站。
+  const hasLocal = async (ref) => {
+    const r = await run(bin, ['image', 'inspect', ref], { timeout: 15000 });
+    return r.code === 0;
+  };
 
   // 0) 本地已经有这个镜像就直接用：断网也能部署，省掉无谓的超时等待
-  const local = await run(bin, ['image', 'inspect', base], { timeout: 15000 });
-  if (local.code === 0) {
-    log.push(`✓ 本地已有镜像：${base}`);
+  if (await hasLocal(base)) {
+    say(`✓ 本地已有镜像：${base}`);
     return { image: base, host: '本地', mirror: null, attempts: log };
   }
 
-  // 1) 官方 → 国内镜像（按仓库类型选对应镜像站）
+  // 0.5) 用户自定义镜像加速地址优先：这是「不管什么网络都能装上」的兜底手段
+  if (customMirror) {
+    const info = splitImage(base);
+    const customRef = `${customMirror}/${info.path}`;
+    say(`… 尝试自定义加速器 ${customMirror}`);
+    if (await registryReachable(customMirror)) {
+      const res = await run(bin, ['pull', customRef], { timeout: PULL_TIMEOUT });
+      if (res.code === 0) {
+        say(`✓ 自定义加速器: 成功`);
+        return { image: customRef, host: '自定义加速', mirror: customMirror, attempts: log };
+      }
+      const detail = (res.stderr || res.stdout || '').trim().split('\n').slice(-2).join(' ').slice(0, 160);
+      say(`✗ 自定义加速器: ${detail}, ${res.code}`);
+    } else {
+      say('⤵ 自定义加速器: 网络不可达，跳过');
+    }
+  }
+
+  // 1) 镜像站 → 官方（按仓库类型选对应镜像站）
   for (const attempt of pullCandidates(base)) {
+    // 先探网络：官方源被墙、或镜像站已挂时直接跳过，不浪费一个完整超时
+    const host = registryHostOf(attempt.ref);
+    say(`… 尝试 ${attempt.host}（${host}）`);
+    if (!(await registryReachable(host))) {
+      say(`⤵ ${attempt.host}: 网络不可达，跳过`);
+      continue;
+    }
     const res = await run(bin, ['pull', attempt.ref], { timeout: PULL_TIMEOUT });
     const ok = res.code === 0;
     const detail = (res.stderr || res.stdout || '').trim().split('\n').slice(-2).join(' ').slice(0, 160);
-    log.push(`${ok ? '✓' : '✗'} ${attempt.host}: ${ok ? '成功' : detail}, ${res.code}`);
+    say(`${ok ? '✓' : '✗'} ${attempt.host}: ${ok ? '成功' : detail}, ${res.code}`);
     if (ok) {
+      return { image: attempt.ref, host: attempt.host, mirror: attempt.mirror, attempts: log };
+    }
+    // 退出码非 0 但镜像其实已经下载完成（常见于解压阶段超时）
+    if (await hasLocal(attempt.ref)) {
+      say(`↻ ${attempt.host}: 退出码 ${res.code}，但镜像已在本地，按成功处理`);
       return { image: attempt.ref, host: attempt.host, mirror: attempt.mirror, attempts: log };
     }
   }
@@ -773,6 +903,7 @@ async function catalog() {
           label: p.label,
           default: p.default,
           secret: Boolean(p.secret),
+          required: Boolean(p.required),
           hint: p.hint || '',
         })),
         needsMedia: app.volumes.some((v) => v.kind === 'media'),
@@ -786,9 +917,11 @@ async function catalog() {
 }
 
 async function releases(ctx) {
-  const ids = Array.isArray(ctx.body.ids) && ctx.body.ids.length
+  const requested = Array.isArray(ctx.body.ids) && ctx.body.ids.length
     ? ctx.body.ids.filter((id) => BY_ID.has(id))
     : CATALOG.map((a) => a.id);
+  // 只查有 repo 的应用（link 卡片 / 无仓库的应用没有远端 Tag 可查，避免请求 malformed URL）
+  const ids = requested.filter((id) => { const a = BY_ID.get(id); return Boolean(a && a.repo); });
 
   const result = {};
   const queue = [...ids];
@@ -814,7 +947,7 @@ async function compose(ctx) {
   const app = BY_ID.get(id);
   if (!app) throw badRequest('应用不存在');
 
-  const params = resolveParams(app, ctx.body);
+  const params = resolveParams(app, ctx.body, { requireAll: false });
   const text = buildCompose(app, params);
 
   return {
@@ -833,6 +966,50 @@ async function compose(ctx) {
   };
 }
 
+/* ------------------------------------------------------------------ */
+/* 部署任务：后台执行 + 前端轮询进度                                     */
+/* 一次性长请求会因拉取大镜像超时而失败且看不到进度，                   */
+/* 因此改为「立即返回 jobId，后台继续跑，前端轮询状态」。               */
+/* ------------------------------------------------------------------ */
+
+const DEPLOY_JOBS = new Map();
+const JOB_KEEP = 60 * 60 * 1000; // 完成后保留 1 小时供前端查询
+
+function pruneJobs() {
+  const now = Date.now();
+  for (const [id, job] of DEPLOY_JOBS) {
+    if (job.endedAt && now - job.endedAt > JOB_KEEP) DEPLOY_JOBS.delete(id);
+  }
+}
+
+function jobView(job) {
+  return {
+    jobId: job.id,
+    appId: job.appId,
+    appName: job.appName,
+    phase: job.phase, // pull | up | done | error
+    step: job.step,
+    elapsed: Date.now() - job.startedAt,
+    attempts: job.attempts.slice(-14),
+    error: job.error || null,
+    detail: job.detail || '',
+    result: job.result || null,
+  };
+}
+
+/** 部署前检查磁盘剩余空间：镜像 + 数据目录通常需要几百 MB。 */
+async function diskAvailBytes() {
+  try {
+    const r = await run('df', ['-kP', DATA_DIR], { timeout: 6000 });
+    const lines = String(r.stdout || '').trim().split('\n');
+    for (let k = lines.length - 1; k >= 0; k -= 1) {
+      const cols = lines[k].trim().split(/\s+/);
+      if (cols.length >= 4 && /^\d+$/.test(cols[3])) return Number(cols[3]) * 1024;
+    }
+  } catch { /* 忽略 */ }
+  return null;
+}
+
 async function deploy(ctx) {
   const id = str(ctx.body.id, '应用', { max: 64 });
   const app = BY_ID.get(id);
@@ -849,39 +1026,188 @@ async function deploy(ctx) {
 
   const params = resolveParams(app, ctx.body);
 
-  // 先自动拉取镜像（官方源失败就逐个换加速源），用拉取成功的那份作为 compose 的 image，
-  // 避免 compose up 时回头再拉官方源而超时。
-  const resolved = await resolveImage(docker.bin, app);
-  const text = buildCompose({ ...app, image: resolved.image }, params);
+  // 部署前检查：逐一确认所有声明的宿主端口（含 DNS 等非 Web 端口）
+  const busyPorts = [];
+  for (const portDef of app.ports || []) {
+    const isWebPort = Boolean(app.web) && Number(portDef.host) === Number(app.web.port);
+    const hostPort = isWebPort && params.port ? params.port : Number(portDef.host);
+    if (!hostPort) continue;
+    if (!(await portFree(hostPort))) {
+      busyPorts.push({ port: hostPort, label: portDef.label || '端口', web: isWebPort });
+    }
+  }
+  if (busyPorts.length) {
+    const webBusy = busyPorts.find((b) => b.web) || null;
+    let suggestion = null;
+    if (webBusy) {
+      for (let p2 = webBusy.port + 1; p2 <= Math.min(65535, webBusy.port + 30); p2 += 1) {
+        if (await portFree(p2)) { suggestion = p2; break; }
+      }
+    }
+    const names = busyPorts.map((b) => `${b.label} ${b.port}`).join('、');
+    return {
+      started: false,
+      portBusy: true,
+      port: webBusy ? webBusy.port : busyPorts[0].port,
+      suggestion,
+      message: webBusy && suggestion
+        ? `${names} 已被占用，建议 Web 端口改用 ${suggestion}`
+        : `${names} 已被占用${webBusy ? '，请手动换一个端口' : '（该端口常被系统服务占用，需先在系统里停用对应服务或改用其他端口）'}`,
+    };
+  }
 
+  // 部署前检查：磁盘空间
+  const avail = await diskAvailBytes();
+  if (avail != null && avail < 512 * 1024 * 1024) {
+    return {
+      started: false,
+      lowDisk: true,
+      message: `磁盘剩余空间不足（${(avail / 1048576).toFixed(0)} MB），至少需要 512 MB 再部署`,
+    };
+  }
+
+  pruneJobs();
+  const job = {
+    id: 'job-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+    appId: app.id,
+    appName: app.name,
+    phase: 'pull',
+    step: '准备开始',
+    startedAt: Date.now(),
+    endedAt: 0,
+    attempts: [],
+    error: null,
+    detail: '',
+    result: null,
+  };
+  DEPLOY_JOBS.set(job.id, job);
+
+  const hostIp = ctx.req && ctx.req.headers && ctx.req.headers.host
+    ? String(ctx.req.headers.host).split(':')[0]
+    : 'NAS-IP';
+
+  // 后台执行，不阻塞本次响应
+  deployWorker(job, app, params, docker.bin, hostIp).catch((err) => {
+    job.phase = 'error';
+    job.error = '部署失败：' + (err && err.message ? err.message : String(err));
+    job.endedAt = Date.now();
+  });
+
+  return { started: true, jobId: job.id, message: '已开始部署，正在后台拉取镜像' };
+}
+
+async function deployWorker(job, app, params, bin, hostIp) {
+  // 1) 拉镜像（镜像站优先，逐个尝试；进度写入 job.attempts）
+  job.phase = 'pull';
+  job.step = '正在拉取镜像';
+  const resolved = await resolveImage(bin, app, (text) => {
+    job.attempts.push(text);
+    if (/尝试 /.test(text)) job.step = text.replace(/^… /, '');
+  });
+
+  if (resolved.host === '无法拉取') {
+    job.phase = 'error';
+    job.error = '镜像拉取失败';
+    job.detail = [
+      `镜像：${resolved.image}`,
+      '',
+      '尝试记录：',
+      ...resolved.attempts,
+      '',
+      '可能原因：镜像站暂时不可用，或 NAS 无法访问镜像仓库。',
+      '可在 NAS 上手动导入镜像后，点「重试部署」：',
+      `  docker pull ${resolved.image}`,
+    ].join('\n');
+    job.endedAt = Date.now();
+    return;
+  }
+
+  // 2) 生成 compose 并启动
+  job.phase = 'up';
+  job.step = '正在启动容器';
+  const text = buildCompose({ ...app, image: resolved.image }, params);
   const dir = path.join(APPS_DIR, app.id);
   await fsp.mkdir(dir, { recursive: true });
   const file = path.join(dir, 'docker-compose.yml');
   await fsp.writeFile(file, text, 'utf8');
 
-  const result = await run(docker.bin, ['compose', '-f', file, 'up', '-d'], { timeout: 120000 });
+  const result = await run(bin, ['compose', '-f', file, 'up', '-d'], { timeout: 300000 });
   const output = `${result.stdout}\n${result.stderr}`.trim().split('\n').slice(-20).join('\n');
 
   if (result.code !== 0) {
-    throw new HttpError(
-      500,
-      '部署失败',
-      output + '\n\n[镜像拉取记录]\n' + resolved.attempts.join('\n') + '\n\n[最终镜像] ' + resolved.image + '（' + resolved.host + '）'
-    );
+    job.phase = 'error';
+    job.error = '容器启动失败';
+    job.detail = [
+      output,
+      '',
+      '[镜像拉取记录]',
+      ...resolved.attempts,
+      '',
+      `[最终镜像] ${resolved.image}（${resolved.host}）`,
+    ].join('\n');
+    job.endedAt = Date.now();
+    return;
   }
 
-  return {
-    id,
+  // 3) 健康检查：compose 返回 0 只代表容器被创建，
+  //    真正可用要求容器处于 running 且没有在重启循环里。
+  job.step = '正在确认容器状态';
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  const inspect = await run(bin, ['inspect', '-f', '{{.State.Status}}|{{.State.Restarting}}|{{.State.ExitCode}}', app.container], { timeout: 8000 });
+  const stateLine = String(inspect.stdout || '').trim();
+  if (inspect.code === 0 && stateLine && !/^running\|false/.test(stateLine)) {
+    const logs = await run(bin, ['logs', '--tail', '40', app.container], { timeout: 12000 });
+    const logText = `${logs.stdout || ''}${logs.stderr || ''}`.trim().split('\n').slice(-30).join('\n');
+    job.phase = 'error';
+    job.error = '容器已创建但未正常运行（' + stateLine.replace(/\|/g, ' / ') + '）';
+    job.detail = [
+      logText ? '[容器日志（最后 30 行）]' : '',
+      logText,
+      logText ? '' : '',
+      `[镜像] ${resolved.image}（${resolved.host}）`,
+      '',
+      '常见原因与处理：',
+      '· 端口被占用 → 换一个 Web 端口重试（部署前会自动检测并给建议）',
+      '· 必填参数没填（如访问密码）→ 填写后重试',
+      '· 镜像与设备架构不匹配（设备是 x86 却用了 arm 镜像）→ 换用对应架构的镜像',
+      '· 数据目录没有写权限 → 数据目录留空，改用应用私有目录',
+    ].join('\n');
+    job.endedAt = Date.now();
+    return;
+  }
+
+  job.phase = 'done';
+  job.step = '部署完成';
+  job.endedAt = Date.now();
+  job.result = {
+    id: app.id,
     composeFile: file,
     output,
-    url: app.web
-      ? `http://${ctx.req.headers.host ? String(ctx.req.headers.host).split(':')[0] : 'NAS-IP'}:${params.port}${(app.web && app.web.path) || '/'}`
-      : null,
+    url: app.web ? `http://${hostIp}:${params.port}${(app.web && app.web.path) || '/'}` : null,
     consoleUrl: app.consoleUrl || null,
     imageUsed: resolved.image,
     imageHost: resolved.host,
     hint: '容器已启动，首次访问可能需要初始化配置。',
   };
+}
+
+function appsSettings() {
+  return { ...loadAppsConfig(), mirrorHint: '可选：填你自己的镜像加速地址（如 ghcr.dockerproxy.net），会最先尝试。' };
+}
+
+function saveAppsSettings(ctx) {
+  const mirror = normalizeMirror(ctx.body && ctx.body.mirror);
+  const next = saveAppsConfig({ mirror });
+  return { ok: true, ...next };
+}
+
+function deployStatus(ctx) {
+  const jobId = String((ctx.query && ctx.query.get && ctx.query.get('job')) || '');
+  const job = DEPLOY_JOBS.get(jobId);
+  if (!job) {
+    return { found: false, message: '任务不存在或已过期（应用重启后任务会丢失，请重新部署）' };
+  }
+  return { found: true, ...jobView(job) };
 }
 
 async function action(ctx) {
@@ -924,6 +1250,9 @@ module.exports = [
   ['POST', '/api/apps/releases', releases],
   ['POST', '/api/apps/compose', compose],
   ['POST', '/api/apps/deploy', deploy],
+  ['GET', '/api/apps/deploy/status', deployStatus],
+  ['GET', '/api/apps/settings', appsSettings],
+  ['POST', '/api/apps/settings', saveAppsSettings],
   ['POST', '/api/apps/action', action],
   ['POST', '/api/apps/suggest-port', suggestPort],
 ];

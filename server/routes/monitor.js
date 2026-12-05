@@ -301,10 +301,18 @@ function mounts() {
   return out;
 }
 
+/** 判断 mount 设备是否归属整块盘 device：避免 nvme0n1 前缀误匹配到另一块盘 nvme0n10。
+ *  以数字结尾（nvme0n1）→ 分区形态为 device + p + 数字；以字母结尾（sda）→ device + 数字。 */
+function partitionOf(m, device) {
+  if (m === device) return true;
+  const rest = m.slice(device.length);
+  return /[0-9]$/.test(device) ? /^p\d+$/.test(rest) : /^\d+$/.test(rest);
+}
+
 function usageFor(device, mountList) {
   const hit =
     mountList.find((m) => m.device === device) ||
-    mountList.find((m) => m.device.startsWith(device));
+    mountList.find((m) => typeof m.device === 'string' && partitionOf(m.device, device));
   if (!hit) return null;
   try {
     const st = fs.statfsSync(hit.mountpoint);
@@ -519,7 +527,7 @@ function boardTemperature() {
 /* ------------------------------------------------------------------ */
 
 function diffRate(current, prior, key, dt) {
-  if (!prior || !current[key] || !prior[key]) return null;
+  if (!prior || current[key] === undefined || prior[key] === undefined) return null;
   const delta = current[key] - prior[key];
   if (!Number.isFinite(delta) || delta < 0) return null;
   return Math.round(delta / dt);
@@ -1218,6 +1226,7 @@ async function locateWeather(ctx) {
   weatherCache = { ts: 0, data: null };
   return {
     located: true,
+    enabled: true, // locate 成功即视为已启用天气，否则前端 applyWeather 会当作离线（weatherState.enabled 缺失）
     locatedSource: found.source,
     timezone: found.timezone || '',
     region: found.region || '',

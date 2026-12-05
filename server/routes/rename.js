@@ -12,6 +12,7 @@ const path = require('node:path');
 const {
   resolveUserPath,
   isWithin,
+  isUnrestricted,
   str,
   bool,
   int,
@@ -51,7 +52,8 @@ async function scan(ctx) {
 
   const { files, truncated } = await walk(dir, {
     maxFiles: limit,
-    maxDepth: recursive ? 8 : 1,
+    // 非递归 = 只看当前目录（maxDepth 0：0<0 为假，不进子目录）；递归再逐层下钻
+    maxDepth: recursive ? 8 : 0,
     exts: VIDEO_EXT,
   });
   const videos = files.filter((f) => f.ext !== '.strm');
@@ -128,7 +130,7 @@ function nearestExistingAncestor(p) {
   return cur;
 }
 
-/** 校验并准备目标路径；必要时创建父目录。 */
+/** 校验并解析目标路径（只做校验与解析，不创建目录，预览/执行前都不改文件系统）。 */
 function prepareTarget(input) {
   if (typeof input !== 'string' || !path.isAbsolute(input)) throw badRequest('目标路径必须是绝对路径');
   if (input.includes('\0') || input.includes('..')) throw badRequest('目标路径包含非法字符');
@@ -141,13 +143,18 @@ function prepareTarget(input) {
   } catch {
     throw badRequest('无法解析目标路径');
   }
-  if (!ROOTS.some((r) => isWithin(realAnc, r))) {
+  // 「全盘访问」不再要求路径落在某个授权根内，与 resolveUserPath 的放行口径一致
+  if (!isUnrestricted() && !ROOTS.some((r) => isWithin(realAnc, r))) {
     throw new HttpError(403, '目标路径不在授权目录内');
   }
 
   const real = path.join(realAnc, path.relative(anc, abs));
-  if (!ROOTS.some((r) => isWithin(real, r))) throw new HttpError(403, '目标路径越界');
+  if (!isUnrestricted() && !ROOTS.some((r) => isWithin(real, r))) throw new HttpError(403, '目标路径越界');
+  return real;
+}
 
+/** 确保目标文件的父目录存在；仅在真正执行重命名时调用（预览绝不落盘）。 */
+function ensureParentDir(real) {
   if (!fs.existsSync(path.dirname(real))) {
     try {
       fs.mkdirSync(path.dirname(real), { recursive: true });
@@ -155,7 +162,6 @@ function prepareTarget(input) {
       throw badRequest(`无法创建目标目录：${err.message}`);
     }
   }
-  return real;
 }
 
 async function execute(ctx) {
@@ -193,6 +199,7 @@ async function execute(ctx) {
         results.push({ from, to, ok: true, preview: true });
         continue;
       }
+      ensureParentDir(to);
       await fsp.rename(from, to);
       results.push({ from, to, ok: true });
       journal.push({ from, to });
@@ -209,9 +216,14 @@ async function execute(ctx) {
   const okCount = results.filter((r) => r.ok && !r.skipped).length;
   const failCount = results.filter((r) => !r.ok).length;
 
-  if (!dryRun && journal.length > 0) {
+  if (!dryRun) {
     try {
-      await fsp.writeFile(JOURNAL, JSON.stringify({ createdAt: new Date().toISOString(), items: journal }, null, 2), 'utf8');
+      if (journal.length > 0) {
+        await fsp.writeFile(JOURNAL, JSON.stringify({ createdAt: new Date().toISOString(), items: journal }, null, 2), 'utf8');
+      } else {
+        // 本次没有任何成功改动：清掉上次遗留的撤销记录，避免旧记录被误当成本次操作
+        await fsp.unlink(JOURNAL).catch(() => {});
+      }
     } catch (err) {
       console.warn('[rename] 写入撤销记录失败:', err.message);
     }
@@ -242,6 +254,11 @@ async function undo(ctx) {
     try {
       if (!fs.existsSync(it.to)) {
         results.push({ from: it.to, to: it.from, ok: false, error: '当前文件不存在，可能已被再次移动' });
+        continue;
+      }
+      // 撤销的源路径同样必须落在授权目录内（防止被篡改/遗留的 journal 引导移动任意路径）
+      if (!isUnrestricted() && !ROOTS.some((r) => isWithin(it.to, r))) {
+        results.push({ from: it.to, to: it.from, ok: false, error: '撤销源路径不在授权目录内，已拒绝' });
         continue;
       }
       const back = prepareTarget(it.from);

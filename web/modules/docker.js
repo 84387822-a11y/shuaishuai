@@ -22,7 +22,7 @@ export async function render(root) {
   async function doAction(name, act) {
     if (act === 'stop' && !window.confirm(`确定停止容器 ${name}？`)) return;
     try {
-      await api('/api/docker/action', { name, action: act });
+      await api('/api/docker/action', { name, action: act }, { timeout: 90 * 1000 });
       toast(`${name}：${act} 成功`, 'ok');
       await load();
     } catch (err) {

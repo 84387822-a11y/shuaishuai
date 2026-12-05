@@ -16,7 +16,9 @@ function isAlert(disk) {
   return (
     disk.health === 'fail' ||
     (disk.reallocated !== null && Number(disk.reallocated) > 0) ||
-    (disk.pending !== null && Number(disk.pending) > 0)
+    (disk.pending !== null && Number(disk.pending) > 0) ||
+    (disk.uncorrectable !== null && Number(disk.uncorrectable) > 0) ||
+    (disk.crcErrors !== null && Number(disk.crcErrors) > 0)
   );
 }
 
@@ -63,13 +65,20 @@ function meterBar(percent, opts = {}) {
   }, el('i', { style: { width: `${pct}%` } }));
 }
 
-/** 磁盘可能被分成多个分区挂载，优先匹配完全一致的设备，再按前缀匹配分区。 */
+/** 判断 mount 设备是否归属整块盘 device：避免 nvme0n1 误匹配到另一块盘 nvme0n10。 */
+function partitionOf(m, device) {
+  if (m === device) return true;
+  const rest = m.slice(device.length);
+  return /[0-9]$/.test(device) ? /^p\d+$/.test(rest) : /^\d+$/.test(rest);
+}
+
+/** 磁盘可能被分成多个分区挂载，优先匹配完全一致的设备，再按分区边界匹配（不做裸前缀匹配）。 */
 function mountFor(disk, mounts) {
   const device = String(disk.device || '');
   if (!device) return null;
   return (
     mounts.find((m) => m.device === device) ||
-    mounts.find((m) => typeof m.device === 'string' && m.device.startsWith(device)) ||
+    mounts.find((m) => typeof m.device === 'string' && partitionOf(m.device, device)) ||
     null
   );
 }

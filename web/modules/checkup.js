@@ -9,6 +9,7 @@ const LEVEL = {
   ok: { text: '正常', kind: 'ok' },
   warn: { text: '注意', kind: 'warn' },
   bad: { text: '异常', kind: 'error' },
+  unknown: { text: '无法判定', kind: 'accent' },
 };
 
 const FILTERS = [
@@ -34,7 +35,7 @@ export async function render(root) {
   const btn = button('开始体检', () => action(btn, run), { variant: 'primary' });
 
   root.append(
-    card('一键体检', '系统负载、内存、存储容量、硬盘 SMART、阵列、网络、关键服务、Docker、安全基线、内核日志，全部只读',
+    card('一键体检', '系统负载、内存、存储容量、阵列、网络、关键服务、Docker、安全基线、内核日志，全部只读',
       el('div', { class: 'set-row' }, btn,
         el('span', { class: 'hint', text: '体检大约需要 10~30 秒，期间不影响系统运行。' }))),
     out
@@ -73,6 +74,7 @@ export async function render(root) {
             { label: '正常', value: s.ok, sub: '项' },
             { label: '注意', value: s.warn, sub: '项' },
             { label: '异常', value: s.bad, sub: '项' },
+            { label: '无法判定', value: s.unknown || 0, sub: '项' },
           ]))),
       el('div', { class: 'check-bar' },
         segmented(FILTERS, filter, (v) => { filter = v; paint(); }),
@@ -92,7 +94,7 @@ export async function render(root) {
             el('span', { text: g.label }),
             el('span', { class: 'check-group-count', text: `${g.items.length} 项` })),
           el('div', { class: 'check-rows' }, ...g.items.map((it) => {
-            const lv = LEVEL[it.level] || LEVEL.ok;
+            const lv = LEVEL[it.level] || LEVEL.unknown;
             return el('div', { class: `check-row check-${it.level}` },
               el('span', { class: 'check-dot' }),
               el('div', { class: 'check-main' },
@@ -106,6 +108,7 @@ export async function render(root) {
         : note('没有需要处理的问题，状态良好。', 'ok')
     );
   }
+
 
   async function run() {
     if (scanning) return;

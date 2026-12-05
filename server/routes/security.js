@@ -163,63 +163,19 @@ async function checkPorts() {
   return { listening, items };
 }
 
-/* ---------------- 防火墙 ---------------- */
-
-async function checkFirewall() {
-  const ufw = findBin('ufw');
-  if (ufw) {
-    const r = await run(ufw, ['status'], { timeout: 10000 });
-    const text = String(r.stdout || '');
-    if (/Status:\s*active/i.test(text)) return { key: 'firewall', title: '防火墙', level: 'ok', detail: 'ufw 已启用' };
-    if (/Status:\s*inactive/i.test(text)) return { key: 'firewall', title: '防火墙未启用', level: 'medium', detail: 'ufw 处于 inactive 状态' };
-  }
-
-  const nft = findBin('nft');
-  if (nft) {
-    const r = await run(nft, ['list', 'ruleset'], { timeout: 10000 });
-    const text = String(r.stdout || '').trim();
-    if (text) return { key: 'firewall', title: '防火墙', level: 'ok', detail: 'nftables 存在规则' };
-  }
-
-  const ipt = findBin('iptables');
-  if (ipt) {
-    const r = await run(ipt, ['-S'], { timeout: 10000 });
-    const text = String(r.stdout || '').trim();
-    const lines = text.split('\n').filter((l) => l && !/^-P .* ACCEPT$/.test(l));
-    if (lines.length) return { key: 'firewall', title: '防火墙', level: 'ok', detail: `iptables 有 ${lines.length} 条规则` };
-    return { key: 'firewall', title: '防火墙', level: 'medium', detail: 'iptables 只有默认 ACCEPT 策略，未配置规则' };
-  }
-
-  return { key: 'firewall', title: '防火墙', level: 'unknown', detail: '未检测到 ufw / nftables / iptables' };
-}
-
-/* ---------------- 失败登录 ---------------- */
-
-async function checkFailedLogins() {
-  const lastb = findBin('lastb');
-  if (lastb) {
-    const r = await run(lastb, ['-n', '200'], { timeout: 10000 });
-    const text = String(r.stdout || '').trim();
-    if (text) {
-      const count = text.split('\n').filter((l) => /\S/.test(l) && !/^btmp begins/i.test(l) && !/^$/.test(l)).length;
-      return { key: 'failed-login', title: `最近失败登录记录 ${count} 条`, level: count > 100 ? 'medium' : 'ok', detail: '来自 lastb（/var/log/btmp），数量大说明可能被爆破' };
-    }
-  }
-  return { key: 'failed-login', title: '失败登录记录', level: 'unknown', detail: '读不到 lastb 记录（可能无权限或未安装）' };
-}
-
 /* ---------------- 汇总与评分 ---------------- */
 
 const PENALTY = { high: 15, medium: 8, low: 3 };
 
 async function overview() {
   const portResult = await checkPorts();
+  // 说明：本应用以非 root（包用户）运行，防火墙规则（iptables/nft/ufw）与
+  // 失败登录记录（/var/log/btmp）都需要 root 才能读取，因此这两项已移除，
+  // 只保留不需要特权的 SSH / 账号 / 对外端口检查。
   const items = [
     ...checkSsh(),
     ...checkAccounts(),
     ...portResult.items,
-    await checkFirewall(),
-    await checkFailedLogins(),
   ];
 
   const known = items.filter((i) => i.level !== 'unknown');

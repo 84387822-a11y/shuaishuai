@@ -204,9 +204,15 @@ function main() {
   if (privilege) {
     try {
       const cfg = JSON.parse(privilege.data.toString('utf8'));
-      // 桌面网关（fnOS）需在应用 target 目录建 unix socket，app 用户可能无写权限；
-      // 本应用允许以 root 运行（运维类 fnOS 应用的通行做法）。仅提示，不再判为失败。
-      notes.push(`运行身份 ${cfg.defaults ? cfg.defaults['run-as'] : '未声明'}${cfg.defaults && cfg.defaults['run-as'] === 'root' ? '（root：桌面网关建立 socket 需要；Docker/直连仍建议非 root）' : ''}`);
+      const runAs = cfg.defaults ? cfg.defaults['run-as'] : '未声明';
+      // 应用中心审核硬性要求：Web 服务/后台进程不得以 root 长期运行（见官方 FAQ）。
+      // 配置 run-as=root 的包会审核不通过，因此在打包校验阶段就直接判失败。
+      if (runAs === 'root') {
+        fail('config/privilege 使用 run-as=root，应用中心审核会拒绝（要求以包用户运行）');
+      } else {
+        const groups = Array.isArray(cfg['join-groups']) ? cfg['join-groups'].join(',') : '无';
+        notes.push(`运行身份 ${runAs}（包用户）· 附加组 ${groups}`);
+      }
     } catch (err) {
       fail(`config/privilege 不是合法 JSON：${err.message}`);
     }

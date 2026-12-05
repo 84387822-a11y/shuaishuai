@@ -3,24 +3,59 @@
 /**
  * 一键体检：一次查完 NAS 最该关心的 10 个维度，只读、不改动系统。
  *
- * 维度：系统与负载 / 内存与交换 / 存储容量 / 硬盘健康(SMART) / 阵列(RAID)
+ * 维度：系统与负载 / 内存与交换 / 存储容量 / 阵列(RAID)
  *       网络 / 关键服务 / Docker / 安全基线 / 内核日志
  *
- * 每项返回 { id, category, title, level(ok|warn|bad), summary, detail, advice }
+ * 每项返回 { id, category, title, level(ok|warn|bad|unknown), summary, detail, advice }
  * 命令缺失或平台不支持时降级为「跳过」而不是报错。
  */
 
 const fs = require('node:fs');
+const net = require('node:net');
 const os = require('node:os');
 
 const { run, findBin, ttlCacheMs } = require('../lib/util');
+
+/**
+ * TCP 连通性探测：不需要 root，也不依赖 ICMP。
+ * 用于 ping 无权限或网关禁 ping 时判断网关是否真的可达。
+ */
+function tcpProbe(host, port, timeoutMs = 1500) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const sock = new net.Socket();
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      try { sock.destroy(); } catch { /* 忽略 */ }
+      resolve(ok);
+    };
+    sock.setTimeout(timeoutMs);
+    sock.once('connect', () => finish(true));
+    sock.once('timeout', () => finish(false));
+    sock.once('error', () => finish(false));
+    try {
+      sock.connect(port, host);
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+/** 依次探测常见管理端口，任一端口能建连即认为网关在线。 */
+async function gatewayTcpReachable(host) {
+  for (const port of [80, 443, 53, 22]) {
+    // 53/22 多为 TCP 服务，能建连说明主机在线
+    if (await tcpProbe(host, port)) return port;
+  }
+  return 0;
+}
 
 const CATEGORIES = [
   { key: 'system', label: '系统与负载' },
   { key: 'memory', label: '内存与交换' },
   { key: 'storage', label: '存储容量' },
   { key: 'cleanup', label: '可清理垃圾' },
-  { key: 'health', label: '硬盘健康' },
   { key: 'raid', label: '阵列与文件系统' },
   { key: 'network', label: '网络' },
   { key: 'service', label: '关键服务' },
@@ -226,131 +261,13 @@ async function cleanupItems() {
     return { items: [], total: 0, count: 0, last: null };
   }
 }
+;
 
-/* ---------------- 硬盘健康（SMART） ---------------- */
 
-const SMART_ATTR_LIMITS = {
-  '5': '重映射扇区',
-  '197': '待映射扇区',
-  '198': '无法修正扇区',
-};
 
-/**
- * 取 SMART 属性表某一行的 raw 值。
- * 行格式：ID Name Flag Value Worst Thresh Type Updated WhenFailed Raw
- * raw 常在最后，可能是 "34"、"34 (Min/Max 25/40)"、"-" 等，取末尾第一个数字。
- */
-function smartAttrRaw(out, id) {
-  for (const line of out.split('\n')) {
-    const tokens = line.trim().split(/\s+/);
-    if (tokens[0] !== String(id)) continue;
-    for (let i = tokens.length - 1; i >= 1; i -= 1) {
-      const m = /^(\d+)/.exec(tokens[i]);
-      if (m) return Number(m[1]);
-    }
-  }
-  return null;
-}
+// 说明：本应用以非 root 运行，smartctl 通常无法读取磁盘 SMART；
+// 「硬盘健康」维度已从体检中移除，避免给出无法判定的项。
 
-/** 从 smartctl 输出解析型号 / 容量(GB) / 通电小时。 */
-function parseDriveMeta(out) {
-  const model = ((/Device Model:\s*(.+)/i.exec(out) || [])[1]
-    || (/Model Number:\s*(.+)/i.exec(out) || [])[1]
-    || (/Product:\s*(.+)/i.exec(out) || [])[1]
-    || (/Model Family:\s*(.+)/i.exec(out) || [])[1]
-    || '').trim();
-
-  let capacityGB = null;
-  const bytesM = /(?:User Capacity|Total NVM Capacity):\s*([\d,]+)\s*bytes/i.exec(out);
-  if (bytesM) {
-    const n = Number(bytesM[1].replace(/,/g, ''));
-    if (Number.isFinite(n) && n > 0) capacityGB = n / 1e9;
-  }
-  if (!capacityGB) {
-    const human = /(?:User Capacity|Total NVM Capacity):.*?\[([\d.]+)\s*(TB|GB)\]/i.exec(out);
-    if (human) capacityGB = Number(human[1]) * (/TB/i.test(human[2]) ? 1000 : 1);
-  }
-
-  const hours = smartAttrRaw(out, 9) != null
-    ? smartAttrRaw(out, 9)
-    : Number((/Power On Hours:\s*([\d,]+)/i.exec(out) || [])[1] || '') || null;
-
-  return { model, capacityGB, hours };
-}
-
-async function healthItems() {
-  const items = [];
-  const bin = findBin('smartctl');
-  if (!bin) {
-    items.push(item('smart', 'health', 'SMART 检测', 'warn', '未安装 smartctl，已跳过硬盘健康检测', '可通过 fnOS 应用中心安装 smartmontools'));
-    return items;
-  }
-
-  const scan = await run(bin, ['--scan'], { timeout: 8000 });
-  const devs = String(scan.stdout || '')
-    .split('\n').map((l) => l.trim().split(/\s+/)[0]).filter((d) => d && d.startsWith('/dev/'));
-  if (!devs.length) {
-    items.push(item('smart', 'health', 'SMART 检测', 'warn', '没有检测到可查询的磁盘', ''));
-    return items;
-  }
-
-  for (const dev of devs.slice(0, 12)) {
-    let r = await run(bin, ['-H', '-A', '-n', 'standby', dev], { timeout: 12000 });
-    let out = `${r.stdout || ''}\n${r.stderr || ''}`;
-    if (!/overall-health|Health Status/i.test(out)) {
-      r = await run(bin, ['-H', '-A', dev], { timeout: 12000 });
-      out = `${r.stdout || ''}\n${r.stderr || ''}`;
-    }
-    const line = /SMART overall-health self-assessment test result:\s*(\S+)/i.exec(out)
-      || /SMART Health Status:\s*(\S+)/i.exec(out);
-    const verdict = line ? line[1].toUpperCase() : '';
-    const pass = verdict.startsWith('PASS');
-    const fail = verdict.startsWith('FAIL');
-
-    // 温度：ATA 属性 194 或 SCSI "Current Drive Temperature"
-    let temp = smartAttrRaw(out, 194);
-    if (temp == null) temp = Number((/Current Drive Temperature:\s*(\d+)/i.exec(out) || [])[1]) || null;
-    if (!temp || temp === 0) temp = null;
-
-    const meta = parseDriveMeta(out);
-
-    // 关键属性：重映射/待映射/无法修正 扇区 > 0 说明盘在劣化
-    const badAttrs = [];
-    for (const id of Object.keys(SMART_ATTR_LIMITS)) {
-      const raw = smartAttrRaw(out, id);
-      if (raw != null && raw > 0) badAttrs.push(`${SMART_ATTR_LIMITS[id]} ${raw}`);
-    }
-
-    // 分级：SMART FAILED→异常；只是坏扇区预警/高温→注意；健康且温度正常→正常
-    const level = fail ? 'bad' : pass ? (badAttrs.length || (temp && temp >= 50) ? 'warn' : 'ok') : 'warn';
-    const parts = [];
-    if (fail) parts.push('健康状态 FAILED（硬件故障）');
-    else if (pass) {
-      if (badAttrs.length) parts.push('健康状态正常，但检测到坏扇区');
-      else parts.push('健康状态正常');
-    } else parts.push('无法读取健康状态');
-    if (badAttrs.length) parts.push(badAttrs.join('、'));
-    if (meta.capacityGB) parts.push(meta.capacityGB >= 1000
-      ? `${(meta.capacityGB / 1000).toFixed(2)} TB`
-      : `${meta.capacityGB.toFixed(2)} GB`);
-    if (temp) parts.push(`${temp} °C`);
-
-    const detail = [
-      meta.model ? `型号 ${meta.model}` : '',
-      meta.hours ? `通电 ${meta.hours} 小时` : '',
-      out.split('\n').filter((l) => /result|SMART overall|Temperature|Reallocated|Pending/i.test(l)).join(' ').slice(0, 200),
-    ].filter(Boolean).join(' · ');
-
-    items.push(item(
-      'smart:' + dev, 'health', `硬盘 ${dev}`, level, parts.join(' · '),
-      fail ? '硬盘报告故障，尽快备份数据并准备更换'
-        : badAttrs.length ? '出现坏扇区计数，建议备份数据并持续观察'
-          : temp && temp >= 50 ? '盘温偏高，注意机箱散热' : '',
-      detail,
-    ));
-  }
-  return items;
-}
 
 /* ---------------- 阵列与文件系统 ---------------- */
 
@@ -407,11 +324,33 @@ async function networkItems() {
   const gw = (/default via (\S+)/.exec(route) || [])[1];
   if (gw) {
     const ping = await run('ping', ['-c', '2', '-W', '2', gw], { timeout: 8000 });
-    items.push(item(
-      'gateway', 'network', '网关连通', ping.code === 0 ? 'ok' : 'bad',
-      ping.code === 0 ? `网关 ${gw} 可达` : `网关 ${gw} 不可达`,
-      ping.code === 0 ? '' : '局域网出口异常，检查网线/交换机或路由器',
-    ));
+    const pout = `${ping.stdout || ''}\n${ping.stderr || ''}`;
+    const noPingPerm = /operation not permitted|permission denied|socket:/i.test(pout);
+    if (ping.code === 0) {
+      items.push(item('gateway', 'network', '网关连通', 'ok', `网关 ${gw} 可达`, ''));
+    } else {
+      // ping 不通或没有 ICMP 权限时，用 TCP 探测兜底（不需要 root，结论更准）
+      const port = await gatewayTcpReachable(gw);
+      if (port) {
+        items.push(item(
+          'gateway', 'network', '网关连通', 'ok',
+          `网关 ${gw} 可达（${noPingPerm ? '无 ping 权限' : 'ping 未响应'}，已通过 TCP ${port} 端口确认）`,
+          '',
+        ));
+      } else if (noPingPerm) {
+        items.push(item(
+          'gateway', 'network', '网关连通', 'unknown',
+          `无 ping 权限，TCP 探测也未连通网关 ${gw}，无法判断`,
+          '本工具以非 root 运行；可打开路由器管理页或任意网页确认网络是否正常',
+        ));
+      } else {
+        items.push(item(
+          'gateway', 'network', '网关连通', 'warn',
+          `网关 ${gw} 未响应 ping，TCP 探测也未连通`,
+          '部分路由器禁用 ICMP 与管理端口（属正常）；可打开任意网页确认，若网页也打不开再查网线/交换机/路由器',
+        ));
+      }
+    }
   } else {
     items.push(item('gateway', 'network', '网关连通', 'warn', '没有读到默认网关', '网络可能未配置'));
   }
@@ -525,23 +464,8 @@ async function securityItems() {
     ));
   }
 
-  const ufw = findBin('ufw');
-  const nft = findBin('nft');
-  let fw = '';
-  if (ufw) {
-    const r = await run(ufw, ['status'], { timeout: 6000 });
-    if (/Status:\s*active/i.test(String(r.stdout || ''))) fw = 'ufw 已启用';
-  }
-  if (!fw && nft) {
-    const r = await run(nft, ['list', 'ruleset'], { timeout: 6000 });
-    if (String(r.stdout || '').trim().length > 20) fw = 'nftables 有规则';
-  }
-  items.push(item(
-    'firewall', 'security', '防火墙',
-    fw ? 'ok' : 'warn',
-    fw || '未检测到启用的防火墙',
-    fw ? '' : 'NAS 暴露在局域网/公网时建议开启防火墙规则',
-  ));
+  // 防火墙规则检测需要 root（ufw / nft），本应用以非 root 运行，故体检不再检测该项，
+  // 避免误报「未检测到启用的防火墙」。可到「设置 → 安全性」用系统自带界面查看。
 
   const ss = findBin('ss');
   if (ss) {
@@ -626,12 +550,14 @@ function finish(items, demo, extra) {
   const bad = items.filter((i) => i.level === 'bad').length;
   const warn = items.filter((i) => i.level === 'warn').length;
   const ok = items.filter((i) => i.level === 'ok').length;
+  const unknown = items.length - ok - warn - bad;
   const score = Math.max(0, Math.min(100, 100 - bad * 15 - warn * 5));
   return {
     scanned_at: new Date().toISOString(),
     demo: Boolean(demo),
     score,
-    summary: { ok, warn, bad, total: items.length },
+    // total 只统计可评分（ok/warn/bad）项，避免带上 unknown 后前端环形图扇区合不满 100%；unknown 单独上报
+    summary: { ok, warn, bad, unknown, total: ok + warn + bad },
     cleanup: (extra && extra.cleanup) || { total: 0, count: 0, last: null },
     categories: CATEGORIES,
     items,
@@ -656,7 +582,6 @@ async function loadScan() {
     systemItems(),
     (async () => memoryItems())(),
     storageItems(),
-    healthItems(),
     raidItems(),
     networkItems(),
     serviceItems(),

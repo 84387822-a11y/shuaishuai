@@ -11,20 +11,9 @@ export async function render(root) {
   root.append(
     card('服务进程', '查看 CPU / 内存占用靠前的进程、启动失败的系统服务、正在监听的端口',
       el('div', { class: 'form-actions' }, btn),
-      note('结束进程会向该进程发送 TERM 信号，关键系统进程已加入保护名单。', 'warn')),
+      note('本工具以非 root 运行，出于安全考虑不提供结束进程功能，此处仅作查看。', 'muted')),
     out
   );
-
-  async function killProc(row) {
-    if (!window.confirm(`确定结束进程 ${row.name}（PID ${row.pid}）？`)) return;
-    try {
-      await api('/api/procs/kill', { pid: row.pid });
-      toast('已发送结束信号：' + row.name, 'ok');
-      await load();
-    } catch (err) {
-      toast('结束失败：' + (err.message || err), 'error');
-    }
-  }
 
   async function load() {
     out.replaceChildren(spinner('正在读取进程…'));
@@ -33,8 +22,6 @@ export async function render(root) {
       const procs = d.items || [];
       const services = d.services || [];
       const ports = d.ports || [];
-
-      const killBtn = (row) => button('结束', () => killProc(row), { variant: 'ghost' });
 
       out.replaceChildren(
         card('进程占用 Top', `按 CPU 排序，共 ${procs.length} 条`,
@@ -45,7 +32,6 @@ export async function render(root) {
               { label: 'CPU %', key: 'cpu', width: '80px' },
               { label: '内存 %', key: 'mem', width: '80px' },
               { label: 'RSS(MB)', key: 'rss', width: '90px' },
-              { label: '操作', render: (row) => killBtn(row), width: '80px' },
             ],
             procs,
             { empty: '没有读到进程信息（非 Linux 环境）' }

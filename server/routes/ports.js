@@ -21,12 +21,36 @@ const HIGH_RISK_PORTS = {
   27017: 'MongoDB',
 };
 
-/** 监听地址是否对所有网卡开放。 */
-function isExposed(addr) {
-  const a = String(addr || '').replace(/^\[|\]$/g, '');
-  if (a === '0.0.0.0' || a === '::' || a === '*' || a === '' || a === 'any') return true;
-  if (a === '127.0.0.1' || a === '::1' || a === 'localhost') return false;
-  return true;
+/**
+ * 判断监听范围（关键：不能「非回环就算对外」，否则 192.168.x / 10.x / %网卡 会被误标成对外）。
+ * - all   : 0.0.0.0 / :: / * —— 所有网卡，确实对外
+ * - local : 127.0.0.1 / ::1 —— 仅本机
+ * - lan   : 具体内网 IP、带 %网卡 后缀、链路本地
+ * - public: 具体公网 IP
+ */
+function exposeLevel(addr) {
+  const raw = String(addr || '').replace(/^\[|\]$/g, '').trim();
+  // 带 %网卡 后缀表示只绑在该接口上（如 0.0.0.0%virbr99），属内网可达，优先于通配判断
+  if (raw.includes('%')) return 'lan';
+  const a = raw;
+  if (a === '0.0.0.0' || a === '::' || a === '*' || a === '' || a === 'any') return 'all';
+  if (a === '127.0.0.1' || a === '::1' || a === 'localhost' || a.startsWith('127.')) return 'local';
+  if (/^(10\.|192\.168\.|169\.254\.)/.test(a)) return 'lan';
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(a)) return 'lan';
+  if (/^(fe80:|fc|fd)/i.test(a)) return 'lan';
+  return 'public';
+}
+
+/** 非 root 读不到进程时，用常见端口给出可读的服务名（仅作提示）。 */
+const PORT_NAMES = {
+  22: 'ssh', 53: 'dns', 80: 'http', 111: 'rpcbind', 139: 'smb', 443: 'https',
+  445: 'smb', 631: 'ipp', 2049: 'nfs', 3000: 'web', 3306: 'mysql', 3389: 'rdp',
+  5432: 'postgres', 6379: 'redis', 8080: 'http-alt', 8096: 'jellyfin',
+  8384: 'syncthing', 8620: 'nas-helper', 27017: 'mongo',
+};
+
+function guessName(port) {
+  return PORT_NAMES[Number(port)] || '';
 }
 
 /** 从 ss 的 users:(("name",pid=1,fd=3)) 里取进程名与 pid。 */
@@ -36,7 +60,7 @@ function parseSsProcess(rest) {
   return { process: m[1], pid: Number(m[2]) };
 }
 
-/** 拆分 addr:port（兼容 [::]:80 与 0.0.0.0:80）。 */
+/** 拆分 addr:port（兼容 [::]:80、0.0.0.0:80 与 0.0.0.0%virbr99:67）。 */
 function splitHostPort(local) {
   const s = String(local || '').trim();
   const v6 = /^\[([^\]]+)\]:(\d+)$/.exec(s);
@@ -157,7 +181,9 @@ async function overview() {
     const label = HIGH_RISK_PORTS[it.port] || '';
     return {
       ...it,
-      exposed: isExposed(it.addr),
+      exposeLevel: exposeLevel(it.addr),
+      exposed: ['all', 'public'].includes(exposeLevel(it.addr)),
+      guessName: guessName(it.port),
       risky: Boolean(label),
       riskLabel: label,
     };
@@ -176,6 +202,8 @@ async function overview() {
       tcp: items.filter((i) => i.proto.startsWith('tcp')).length,
       udp: items.filter((i) => i.proto.startsWith('udp')).length,
       exposed: items.filter((i) => i.exposed).length,
+      lan: items.filter((i) => i.exposeLevel === 'lan').length,
+      local: items.filter((i) => i.exposeLevel === 'local').length,
       risky,
     },
   };

@@ -26,7 +26,7 @@ export async function render(root) {
 
   const body = el('div');
   root.append(
-    card('端口占用', '列出本机所有监听端口、对应进程与对外暴露情况',
+    card('端口占用', '列出本机所有监听端口与暴露范围；以非 root 运行时读不到他人的进程名，会按常见端口给出推断',
       el('div', { class: 'form-actions' }, filterEl, refreshBtn),
       el('div', { class: 'form-actions' }, searchEl),
       note('只读扫描：优先用 ss，其次 netstat。修改服务监听地址请到对应服务配置里操作。', 'info')),
@@ -51,8 +51,10 @@ export async function render(root) {
 
   function riskCell(row) {
     if (row.risky) return badge('高危 · ' + row.riskLabel, 'warn');
-    if (row.exposed) return badge('对外', 'info');
-    return badge('本机', 'default');
+    if (row.exposeLevel === 'all') return badge('所有网卡', 'error');
+    if (row.exposeLevel === 'public') return badge('公网', 'error');
+    if (row.exposeLevel === 'lan') return badge('内网', 'warn');
+    return badge('仅本机', 'ok');
   }
 
   function paint() {
@@ -68,7 +70,9 @@ export async function render(root) {
         { label: '监听端口', value: String(s.total || 0), sub: `来源 ${data.tool}` },
         { label: 'TCP', value: String(s.tcp || 0) },
         { label: 'UDP', value: String(s.udp || 0) },
-        { label: '对外暴露', value: String(s.exposed || 0), sub: '0.0.0.0 / :: 监听' },
+        { label: '对外暴露', value: String(s.exposed || 0), sub: '0.0.0.0 / :: / 公网 IP' },
+        { label: '仅内网', value: String(s.lan || 0), sub: '绑定内网 IP 或网卡' },
+        { label: '仅本机', value: String(s.local || 0), sub: '127.0.0.1 / ::1' },
         { label: '高风险', value: String((s.risky || []).length), sub: '数据库/明文等' },
       ]),
       card('端口列表', `共 ${rows.length} 条`,
@@ -77,7 +81,14 @@ export async function render(root) {
             { label: '端口', key: 'port', width: '90px' },
             { label: '协议', render: (r) => el('span', { class: 'mono', text: r.proto.toUpperCase() }), width: '90px' },
             { label: '监听地址', render: (r) => el('span', { class: 'mono path-wrap', text: r.addr || '—' }) },
-            { label: '进程', render: (r) => el('span', { text: r.process || '—' }) },
+            {
+              label: '进程',
+              render: (r) => (r.process
+                ? el('span', { text: r.process })
+                : r.guessName
+                  ? el('span', { class: 'hint', text: r.guessName + '（按端口推断）', title: '本工具以非 root 运行，读不到其他用户的进程名' })
+                  : el('span', { class: 'hint', text: '—', title: '本工具以非 root 运行，读不到其他用户的进程名' })),
+            },
             { label: 'PID', render: (r) => el('span', { class: 'mono', text: r.pid ? String(r.pid) : '—' }), width: '80px' },
             { label: '用户', render: (r) => el('span', { class: 'mono', text: r.user || '—' }), width: '90px' },
             { label: '暴露', render: (r) => riskCell(r), width: '150px' },

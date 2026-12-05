@@ -8,6 +8,7 @@
 const fs = require('node:fs');
 const net = require('node:net');
 const dns = require('node:dns').promises;
+const path = require('node:path');
 
 const { run, findBin, str, badRequest } = require('../lib/util');
 
@@ -44,8 +45,16 @@ async function ping(ctx) {
       .filter(Boolean)
       .slice(0, 12)
       .map((h) => {
-        const [host, port] = h.split(':');
-        return { key: host, name: host, host, port: Number(port) || 443 };
+        const idx = h.lastIndexOf(':');
+        const host = idx > 0 ? h.slice(0, idx) : h;
+        // 只接受 1~65535 的合法端口；异常/越界端口按 443 处理，
+        // 避免把越界端口传给 net.connect 触发 RangeError（→500）
+        let port = 443;
+        if (idx > 0) {
+          const p = Number(h.slice(idx + 1));
+          if (Number.isInteger(p) && p >= 1 && p <= 65535) port = p;
+        }
+        return { key: host, name: host, host, port };
       });
   }
 
@@ -131,7 +140,13 @@ async function traceroute(ctx) {
   const bin = findBin('traceroute') || findBin('tracert');
   if (!bin) return { host, available: false, text: '', note: '本机没有 traceroute/tracert' };
 
-  const r = await run(bin, ['-n', '-w', '1', '-m', '16', host], { timeout: 45000, maxBuffer: 4 * 1024 * 1024 });
+  // 参数按工具区分：traceroute(Linux) 用 -m 跳数、-w 秒；tracert(Windows) 用 -h 跳数、-w 毫秒、-d 不做反解。
+  // 原来的 -m/-n 在 Windows tracert 上非法，会让整条命令报错。
+  const isWindowsTracert = /tracert(?:\\.exe)?$/i.test(path.basename(bin));
+  const args = isWindowsTracert
+    ? ['-d', '-h', '16', '-w', '1000', host]
+    : ['-n', '-m', '16', '-w', '1', host];
+  const r = await run(bin, args, { timeout: 45000, maxBuffer: 4 * 1024 * 1024 });
   const text = [r.stdout, r.stderr].filter(Boolean).join('\n').trim();
   return { host, available: true, text: text.slice(0, 8000) };
 }
@@ -146,8 +161,11 @@ async function lan() {
     }
   } else if (findBin('arp')) {
     const r = await run('arp', ['-a'], { timeout: 8000 });
+    const macLike = process.platform === 'darwin'
+      ? /(\d+\.\d+\.\d+\.\d+)\s+at\s+([0-9a-fA-F:]{17})(?:\s|$)/i
+      : /(\d+\.\d+\.\d+\.\d+)\s+([0-9a-fA-F-]{17})(?:\s|$)/i;
     for (const line of String(r.stdout || '').split('\n')) {
-      const m = /(\d+\.\d+\.\d+\.\d+)\s+([0-9a-f-]{17})/i.exec(line);
+      const m = macLike.exec(line);
       if (m) items.push({ ip: m[1], dev: '', mac: m[2].replace(/-/g, ':'), state: '' });
     }
   }

@@ -229,22 +229,25 @@ a:hover { text-decoration: underline; }
   opacity: .8;
 }
 .nav-group:first-child { padding-top: 4px; }
-/* 可折叠分组头（如「更多」）：整行可点、右侧箭头，与普通分组标题区分 */
-.nav-group-btn {
-  display: flex; align-items: center; gap: 6px; width: 100%;
-  background: transparent; border: 0; padding: 10px 8px 6px;
-  font: inherit; font-size: 10.5px; letter-spacing: .1em; color: var(--muted);
+/* 可折叠分组头（如「更多」）：整行可点、右侧箭头。
+   用双类提高优先级，避免被后面的 .nav-group 规则压回小字号；
+   字号与常规导航项一致（13.5px），否则容易被当成说明文字而忽略。 */
+.nav-group.nav-group-btn {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  background: transparent; border: 0; padding: 8px 10px;
+  font: inherit; font-size: 13.5px; letter-spacing: 0; color: var(--text-2);
+  font-weight: 600;
   text-align: left; cursor: pointer; border-radius: 8px; opacity: 1;
   transition: background .15s, color .15s;
 }
-.nav-group-btn:hover { background: rgba(148, 173, 214, .08); color: var(--text-2); }
+.nav-group.nav-group-btn:hover { background: var(--line-2); color: var(--text); }
 .nav-group-btn .group-count {
-  margin-left: auto; font-size: 9.5px; color: var(--muted);
+  margin-left: auto; font-size: 11px; color: var(--muted);
   background: rgba(148, 173, 214, .1); border-radius: 999px; padding: 1px 7px; flex: none;
 }
 .group-caret {
-  display: inline-block; width: 8px; flex: none;
-  font-size: 9px; line-height: 1; transform: rotate(0deg); transition: transform .18s;
+  display: inline-block; width: 10px; flex: none;
+  font-size: 10px; line-height: 1; transform: rotate(0deg); transition: transform .18s;
 }
 .group-caret.open { transform: rotate(90deg); }
 [data-theme="light"] .nav-group-btn:hover { background: #f1f5f9; color: var(--text-2); }
@@ -1216,6 +1219,9 @@ body.modal-open { overflow: hidden; }
   background: var(--panel);
 }
 .info-wide { grid-column: 1 / -1; }
+/* 概览这类「两短项 + 一整行长项」的布局：固定两列，
+   避免 auto-fit 留出第三列空位（右侧一大块空白）。 */
+.info-grid.info-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .info-label { font-size: 11px; color: var(--muted); letter-spacing: .02em; }
 .info-value { font-size: 15px; font-weight: 600; color: var(--text); }
 
@@ -2370,14 +2376,25 @@ body { background: var(--bg); color: var(--text); }
 .input:focus, .select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
 
 /* ---------------- 徽标 / 提示 ---------------- */
+/* 注意：badge() 生成的是 badge-ok / badge-warn 这类「连字符」类名，
+   所以这里必须用 .badge-xxx；早期写成 .badge.ok 会导致颜色全部失效、徽章变灰。 */
 .badge {
-  font-size: 11px; padding: 2px 8px; border-radius: 999px;
+  font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600;
   border: 1px solid var(--line); background: var(--line-2); color: var(--text-2);
 }
-.badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 38%, transparent); background: color-mix(in srgb, var(--ok) 9%, transparent); }
-.badge.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 38%, transparent); background: color-mix(in srgb, var(--warn) 9%, transparent); }
-.badge.danger, .badge.error { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 38%, transparent); background: color-mix(in srgb, var(--danger) 9%, transparent); }
-.badge.info { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 34%, transparent); background: var(--accent-soft); }
+.badge-ok { color: #0f7a3d; border-color: color-mix(in srgb, var(--ok) 55%, transparent); background: color-mix(in srgb, var(--ok) 16%, transparent); }
+.badge-warn { color: #8a4b00; border-color: color-mix(in srgb, var(--warn) 60%, transparent); background: color-mix(in srgb, var(--warn) 20%, transparent); }
+.badge-error, .badge-danger { color: #9f1239; border-color: color-mix(in srgb, var(--danger) 60%, transparent); background: color-mix(in srgb, var(--danger) 20%, transparent); }
+.badge-accent, .badge-info { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); background: var(--accent-soft); }
+/* 深色主题下提高亮度，避免暗底上看不清 */
+[data-theme="dark"] .badge-ok,
+:root:not([data-theme="light"]) .badge-ok { color: #4ade80; }
+[data-theme="dark"] .badge-warn,
+:root:not([data-theme="light"]) .badge-warn { color: #fbbf24; }
+[data-theme="dark"] .badge-error,
+[data-theme="dark"] .badge-danger,
+:root:not([data-theme="light"]) .badge-error,
+:root:not([data-theme="light"]) .badge-danger { color: #f87171; }
 .note { border-radius: 0 8px 8px 0; border-left: 3px solid var(--accent); background: var(--accent-soft); color: var(--text-2); font-size: 12.5px; padding: 9px 12px; }
 .note.warn { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 9%, transparent); }
 .note.ok { border-left-color: var(--ok); background: color-mix(in srgb, var(--ok) 9%, transparent); }

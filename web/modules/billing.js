@@ -89,16 +89,22 @@ export function billingTab() {
       const cost = d.cost || {};
       const maxB = Math.max(1, ...(d.daily || []).map((x) => x.total));
 
+      // 今日用量按 GB/MB 自适应，但统一保留两位小数（否则会显示 1002.19170761108 这种长浮点）
+      const todayBytes = (d.today && d.today.total) || 0;
+      const todayGb = todayBytes / 1024 ** 3;
+      const todayInGb = todayGb >= 1;
+      const todayValue = (todayInGb ? todayGb : todayBytes / 1024 ** 2).toFixed(2);
+
       const costLine = d.config.pricePerGB > 0
         ? stats([
-            { label: '本月用量', value: String(month.gb ?? 0), sub: 'GB' },
-            { label: '本月费用', value: String(cost.cost ?? 0), sub: '元' },
-            { label: '计费量', value: String(cost.billableGB ?? 0), sub: 'GB' },
+            { label: '本月用量', value: Number(month.gb ?? 0).toFixed(2), sub: 'GB' },
+            { label: '本月费用', value: Number(cost.cost ?? 0).toFixed(2), sub: '元' },
+            { label: '计费量', value: Number(cost.billableGB ?? 0).toFixed(2), sub: 'GB' },
             { label: '免费额度', value: String(d.config.quotaGB || '不限'), sub: 'GB' },
           ])
         : stats([
-            { label: '本月用量', value: String(month.gb ?? 0), sub: 'GB' },
-            { label: '今日', value: String(((d.today && d.today.total) || 0) / 1024 ** 3 >= 1 ? ((d.today && d.today.total) || 0) / 1024 ** 3 : ((d.today && d.today.total) || 0) / 1024 ** 2), sub: ((d.today && d.today.total) || 0) >= 1024 ** 3 ? 'GB' : 'MB' },
+            { label: '本月用量', value: Number(month.gb ?? 0).toFixed(2), sub: 'GB' },
+            { label: '今日', value: todayValue, sub: todayInGb ? 'GB' : 'MB' },
             { label: '计费单价', value: '未设置', sub: '元/GB' },
             { label: '统计至', value: d.period ? d.period.to : '-', sub: '' },
           ]);
@@ -112,8 +118,24 @@ export function billingTab() {
 
       cfgInfo.textContent = `统计窗口：${d.period ? d.period.from : '-'} ~ ${d.period ? d.period.to : '-'} · 已采样日至 ${d.lastSampleAt ? new Date(d.lastSampleAt).toLocaleString() : '-'}`;
 
+      // 采样状态说明：刚开启时必然是 0，必须让用户知道「在建立基准，稍后才有数据」
+      const sp = d.sampling || {};
+      let sampleHint = null;
+      if (!enabled) {
+        sampleHint = note('计费已关闭，后台不采样（省资源）。勾选上方开关并保存后才会开始统计。', 'info');
+      } else if (sp.lastError) {
+        sampleHint = note('采样异常：' + sp.lastError, 'warn');
+      } else if (!sp.rounds) {
+        sampleHint = note('已开启，正在建立采样基准：后台每 ' + (sp.intervalSec || 60) + ' 秒读一次流量计数器，约 1 分钟后开始出现数据。', 'info');
+      } else if (!sp.samplesWithTraffic) {
+        sampleHint = note(`已采样 ${sp.rounds} 次，但这段时间网卡没有流量（设备空闲时属正常）。`, 'info');
+      } else {
+        sampleHint = note(`采样正常：已累计 ${sp.samplesWithTraffic} 次有效增量，最近一次 ${sp.intervalSec || 60} 秒内新增 ${fmtBytes(sp.lastDeltaBytes || 0)}。`, 'ok');
+      }
+
       out.replaceChildren(
         month && month.gb !== undefined ? costLine : null,
+        sampleHint,
         el('div', { class: 'billing-quota', style: { display: 'grid', gap: '8px' } },
           ...(d.daily || []).map((x) => ({
             label: x.day.replace(/^\d{4}-/, ''),

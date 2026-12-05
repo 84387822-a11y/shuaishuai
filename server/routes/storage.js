@@ -63,7 +63,9 @@ function sysDisks() {
 async function enrichSmart(disks) {
   const bin = findBin('smartctl');
   if (!bin) return disks;
-  for (const disk of disks.slice(0, 8)) {
+  // 所有盘并发补齐 SMART 信息（原 slice(0,8) 会让第 9 块之后的盘永远拿不到健康/温度）。
+  // 并发执行，速度取决于最慢那块盘，而不是串行累加。
+  await Promise.all(disks.map(async (disk) => {
     let r = await run(bin, ['-H', '-A', '-n', 'standby', disk.dev], { timeout: 12000 });
     let out = `${r.stdout || ''}\n${r.stderr || ''}`;
     // 有些 USB 硬盘盒 / 桥接芯片对 -n standby 不友好，读不到结论时再试一次
@@ -80,7 +82,7 @@ async function enrichSmart(disks) {
     }
     const t = /Temperature:\s*(\d+)/i.exec(out);
     if (t) disk.temp = Number(t[1]);
-  }
+  }));
   return disks;
 }
 
@@ -92,7 +94,9 @@ async function partitions() {
   for (const line of String(r.stdout || '').split('\n').slice(1)) {
     const parts = line.trim().split(/\s+/);
     if (parts.length < 6) continue;
-    const [dev, sizeK, usedK, availK, pct, mount] = parts;
+    const [dev, sizeK, usedK, availK, pct] = parts;
+    // df 的挂载点可能是“最后一个字段且含空格”（如 "/data/My Files"），必须把第 6 个字段之后全部拼回
+    const mount = parts.slice(5).join(' ');
     if (!/^\/dev\//.test(dev)) continue;
     const pctNum = Number(String(pct).replace('%', ''));
     if (!Number.isFinite(pctNum)) continue;

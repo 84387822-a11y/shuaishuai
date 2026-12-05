@@ -36,10 +36,10 @@ const TABS = [
 ];
 
 const MODULES = [
-  { id: 'checkup', name: '一键体检', desc: '磁盘、内存、负载、SMART 与 Docker 一次查完', tag: '新', group: '运维' },
-  { id: 'cleanup', name: '系统清理', desc: 'Docker 悬空镜像、构建缓存、旧日志与临时文件', tag: '新', group: '运维' },
+  { id: 'checkup', name: '一键体检', desc: '磁盘、内存、负载、阵列与 Docker 一次查完', tag: '新', group: '运维' },
+  { id: 'cleanup', name: '系统清理', desc: 'Docker 悬空镜像、构建缓存、已停止容器与容器日志', tag: '新', group: '运维' },
   { id: 'netdiag', name: '网络诊断', desc: '连通性、带宽测速、流量、路由追踪、局域网设备', tag: '新', group: '运维' },
-  { id: 'security', name: '安全防护', desc: 'SSH、账号、对外端口、防火墙与失败登录检查', tag: '新', group: '运维' },
+  { id: 'security', name: '安全防护', desc: 'SSH、账号与对外监听端口检查', tag: '新', group: '运维' },
   { id: 'procs', name: '服务进程', desc: '进程占用、失败服务、监听端口', tag: '新', group: '更多' },
   { id: 'ports', name: '端口占用', desc: '监听端口、归属进程与对外暴露', tag: '新', group: '更多' },
   { id: 'access', name: '访问日志', desc: '访问统计、请求明细与可视化大屏', tag: '新', group: '更多' },

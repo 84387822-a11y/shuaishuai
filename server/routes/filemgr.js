@@ -106,8 +106,9 @@ async function listDir(ctx) {
     throw badRequest('读取目录失败：' + err.code);
   }
 
-  const entries = [];
-  for (const d of dirents.slice(0, 600)) {
+  // 先跳过隐藏文件再截断：若先 slice(0,600) 再过滤，遇到大量隐藏项会把后面的可见文件挤出结果
+  const visible = [];
+  for (const d of dirents) {
     if (d.name.startsWith('.')) continue;
     const full = path.join(target, d.name);
     let size = 0;
@@ -117,14 +118,17 @@ async function listDir(ctx) {
       size = st.size;
       mtime = st.mtimeMs;
     } catch { /* 权限不足则跳过大小 */ }
-    entries.push({ name: d.name, path: full, isDir: d.isDirectory(), size, mtime });
+    visible.push({ name: d.name, path: full, isDir: d.isDirectory(), size, mtime });
   }
+  const truncated = visible.length > 600;
+  const entries = visible.slice(0, 600);
 
   entries.sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1));
   const parent = path.dirname(target);
-  const withinParent = roots.some((r) => target.startsWith(r)) && parent !== target;
+  // 只在父目录本身仍可浏览时才给出「上一级」：在某个根目录上点“上一级”应返回 null，而不是一个会越界报错的路径
+  const withinParent = parent !== target && roots.some((r) => parent === r || parent.startsWith(r + path.sep));
 
-  return { path: target, parent: withinParent ? parent : null, roots, entries };
+  return { path: target, parent: withinParent ? parent : null, roots, entries, truncated };
 }
 
 /* ---------------- 空间构成与大文件 ---------------- */
