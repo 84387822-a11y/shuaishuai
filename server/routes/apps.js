@@ -57,19 +57,28 @@ const CACHE_TTL = 6 * 60 * 60 * 1000;
 // Docker Hub 镜像站只能代理 docker.io 的镜像，ghcr.io 必须用 ghcr 专用镜像。
 // 国内镜像站（按实测可用性排序，不可达的会在拉取前被探测跳过）
 const DOCKERHUB_MIRRORS = [
+  'docker.1panel.live',   // 1Panel
+  'hub.rat.dev',          // 耗子面板
+  'docker.m.ixdev.cn',    // CNIX
+  'docker-registry.nmqu.com', // 奶昔论坛
+  'docker.xuanyuan.me',  // 轩辕镜像（免费版）
   'docker.1ms.run',
-  'dockerproxy.net',
   'docker.m.daocloud.io',
+  'dockerproxy.net',
 ];
 const GHCR_MIRRORS = [
-  'ghcr.dockerproxy.net',
-  'ghcr.1ms.run',
-  'ghcr.m.daocloud.io',
+  'ghcr.nju.edu.cn',      // 南京大学镜像（国内较常用，优先试）
   'ghcr.chenby.cn',
+  'ghcr.1ms.run',
+  'ghcr.dockerproxy.net',
+  'ghcr.m.daocloud.io',
 ];
 // 大镜像（如 lxserver）解压阶段就可能超过 1 分钟，60s 会在 Download complete 之后被强杀，
 // 造成「镜像其实已下载却被判失败」。放宽到 120s。
 const PULL_TIMEOUT = 120000;
+// 镜像站尝试用更短超时，避免一个挂掉的源把整体拖到几分钟；所有尝试共享一个总时限，超时就收口。
+const MIRROR_PULL_TIMEOUT = 60000;
+const MAX_PULL_TOTAL = 100000;
 
 /**
  * 探测镜像仓库是否可达（国内常无法直连 Docker Hub / GHCR）。
@@ -339,14 +348,14 @@ const CATALOG = [
     category: '网络',
     icon: '🛡️',
     color: '#22d3ee',
-    desc: '全网广告拦截与 DNS 服务',
+    desc: '全网广告拦截与 DNS 服务（DNS 用 5353，避免占用系统 53 端口）',
     repo: 'AdguardTeam/AdGuardHome',
     image: 'adguard/adguardhome:latest',
     fallback: '0.107',
     container: 'adguardhome',
     ports: [
-      { host: 53, container: 53, label: 'DNS', proto: 'tcp' },
-      { host: 53, container: 53, label: 'DNS', proto: 'udp' },
+      { host: 5353, container: 53, label: 'DNS', proto: 'tcp' },
+      { host: 5353, container: 53, label: 'DNS', proto: 'udp' },
       { host: 3000, container: 3000, label: 'Web' },
     ],
     volumes: [
@@ -471,32 +480,6 @@ const CATALOG = [
     web: { port: 8080, path: '/' },
   },
   {
-    id: 'fnmedia-ext',
-    name: '飞牛影视在线扩展',
-    category: 'FPK 应用',
-    icon: '🎬',
-    color: '#2b8a3e',
-    desc: '飞牛影视在线资源扩展：聚合苹果CMS资源站、多线路播放、播放记录与智能续播',
-    githubUrl: 'https://github.com/yujian0815/fnmedia-ext',
-    link: {
-      url: 'https://github.com/yujian0815/fnmedia-ext/releases',
-      text: '前往 GitHub 下载安装',
-    },
-  },
-  {
-    id: 'fnmusic-ext',
-    name: '飞牛音乐扩展（在线音乐）',
-    category: 'FPK 应用',
-    icon: '🎵',
-    color: '#e8590c',
-    desc: '飞牛音乐扩展，提供在线音乐搜索与播放能力',
-    githubUrl: 'https://github.com/javycoder/fnos_music_ext',
-    link: {
-      url: 'https://github.com/javycoder/fnos_music_ext/releases',
-      text: '前往 GitHub 下载安装',
-    },
-  },
-  {
     id: 'ysp-live',
     name: '央视频全频道直播（YSP Live）',
     category: '直播',
@@ -509,7 +492,13 @@ const CATALOG = [
     container: 'ysp-live',
     ports: [{ host: 8767, container: 8767, label: 'Web' }],
     volumes: [{ kind: 'data', container: '/app/data' }],
-    env: { TZ: 'Asia/Shanghai' },
+    shmSize: '256mb',
+    env: {
+      TZ: 'Asia/Shanghai',
+      YSP_ZAP_DEBOUNCE: '0',
+      YSP_LINKS_PER_DEVICE: '10',
+    },
+    x86Only: true,
     web: { port: 8767, path: '/' },
   },
   {
@@ -542,9 +531,231 @@ const CATALOG = [
     web: null,
     consoleUrl: 'https://login.tailscale.com/admin/machines',
   },
+  {
+    id: 'gitea',
+    name: 'Gitea',
+    category: '协作',
+    icon: '📦',
+    color: '#3fb950',
+    desc: '轻量自托管 Git 代码托管，私有仓库、Issue、Actions，替代 GitHub 私有库',
+    repo: 'go-gitea/gitea',
+    image: 'gitea/gitea:latest',
+    fallback: '1.22',
+    container: 'gitea',
+    ports: [{ host: 3300, container: 3000, label: 'Web' }],
+    volumes: [{ kind: 'data', container: '/data' }],
+    env: { TZ: 'Asia/Shanghai' },
+    web: { port: 3300, path: '/' },
+  },
+  {
+    id: 'it-tools',
+    name: 'IT-Tools',
+    category: '工具',
+    icon: '🧰',
+    color: '#54aeff',
+    desc: '开发者在线工具箱：编码/哈希/JSON/时间戳/Cron 等几十个常用小工具',
+    repo: 'CorentinTh/it-tools',
+    image: 'corentinth/it-tools:latest',
+    fallback: '2024',
+    container: 'it-tools',
+    ports: [{ host: 8180, container: 80, label: 'Web' }],
+    volumes: [],
+    env: { TZ: 'Asia/Shanghai' },
+    web: { port: 8180, path: '/' },
+  },
+  {
+    id: 'stirling-pdf',
+    name: 'Stirling PDF',
+    category: '工具',
+    icon: '📄',
+    color: '#e5534b',
+    desc: '本地 PDF 工具箱：合并/拆分/压缩/转换/OCR，全部在本机处理不上传',
+    repo: 'Stirling-Tools/Stirling-PDF',
+    image: 'frooodle/s-pdf:latest',
+    fallback: '0.29',
+    container: 'stirling-pdf',
+    ports: [{ host: 8480, container: 8080, label: 'Web' }],
+    volumes: [{ kind: 'data', container: '/configs' }],
+    env: { TZ: 'Asia/Shanghai' },
+    web: { port: 8480, path: '/' },
+  },
+  {
+    id: 'actual-budget',
+    name: 'Actual Budget',
+    category: '效率',
+    icon: '💰',
+    color: '#d4a72c',
+    desc: '本地记账/预算管理，多设备同步，数据只存自己 NAS',
+    repo: 'actualbudget/actual',
+    image: 'actualbudget/actual-server:latest',
+    fallback: '24.10',
+    container: 'actual-budget',
+    ports: [{ host: 5006, container: 5006, label: 'Web' }],
+    volumes: [{ kind: 'data', container: '/appdata' }],
+    env: { TZ: 'Asia/Shanghai' },
+    web: { port: 5006, path: '/' },
+  },
+  {
+    id: 'rsshub',
+    name: 'RSSHub',
+    category: '阅读',
+    icon: '📡',
+    color: '#c99a3c',
+    desc: '万物皆可 RSS：把网站/社交/视频更新转成 RSS 订阅源',
+    repo: 'DIYgod/RSSHub',
+    image: 'diygod/rsshub:latest',
+    fallback: '2024',
+    container: 'rsshub',
+    ports: [{ host: 1200, container: 1200, label: 'Web' }],
+    volumes: [],
+    env: { TZ: 'Asia/Shanghai' },
+    web: { port: 1200, path: '/' },
+  },
+  {
+    id: 'linkding',
+    name: 'Linkding',
+    category: '阅读',
+    icon: '🔖',
+    color: '#6f8cf7',
+    desc: '轻量书签管理器，支持标签、全文检索、浏览器插件与自动快照',
+    repo: 'sissbruecker/linkding',
+    image: 'sissbruecker/linkding:latest',
+    fallback: '1.36',
+    container: 'linkding',
+    ports: [{ host: 9090, container: 9090, label: 'Web' }],
+    volumes: [{ kind: 'data', container: '/etc/linkding/data' }],
+    env: { TZ: 'Asia/Shanghai' },
+    envParams: [
+      {
+        key: 'LD_SUPERUSER_NAME',
+        label: '管理员用户名',
+        default: 'admin',
+        hint: '首次登录用的管理员账号',
+      },
+      {
+        key: 'LD_SUPERUSER_PASSWORD',
+        label: '管理员密码',
+        default: '',
+        secret: true,
+        hint: '自行设置强密码（不填则进容器执行创建命令）',
+      },
+    ],
+    web: { port: 9090, path: '/' },
+  },
+  {
+    id: 'changedetection',
+    name: 'Changedetection.io',
+    category: '工具',
+    icon: '🔔',
+    color: '#d4a72c',
+    desc: '监控网页变化（价格/库存/公告），一变就通知，全部本地运行',
+    repo: 'dgtlmoon/changedetection.io',
+    image: 'dgtlmoon/changedetection.io:latest',
+    fallback: '0.50',
+    container: 'changedetection',
+    ports: [{ host: 5000, container: 5000, label: 'Web' }],
+    volumes: [{ kind: 'data', container: '/datastore' }],
+    env: { TZ: 'Asia/Shanghai' },
+    web: { port: 5000, path: '/' },
+  },
+  {
+    id: 'ntfy',
+    name: 'Ntfy',
+    category: '通知',
+    icon: '📣',
+    color: '#6f8cf7',
+    desc: '极轻量推送服务：脚本/监控有事件就推到手机，curl 就能发',
+    repo: 'binwiederhier/ntfy',
+    image: 'binwiederhier/ntfy:latest',
+    fallback: '2.11',
+    container: 'ntfy',
+    ports: [{ host: 2586, container: 80, label: 'Web' }],
+    volumes: [{ kind: 'data', container: '/var/cache/ntfy' }],
+    env: { TZ: 'Asia/Shanghai' },
+    web: { port: 2586, path: '/' },
+  },
+  {
+    id: 'gotify',
+    name: 'Gotify',
+    category: '通知',
+    icon: '🔔',
+    color: '#3fb68b',
+    desc: '自托管消息推送，手机 App 收通知，支持 token 发消息',
+    repo: 'gotify/server',
+    image: 'gotify/server:latest',
+    fallback: '2.6',
+    container: 'gotify',
+    ports: [{ host: 8280, container: 80, label: 'Web' }],
+    volumes: [{ kind: 'data', container: '/app/data' }],
+    env: { TZ: 'Asia/Shanghai' },
+    web: { port: 8280, path: '/' },
+  },
+  {
+    id: 'homepage',
+    name: 'Homepage',
+    category: '工具',
+    icon: '🏠',
+    color: '#54aeff',
+    desc: 'NAS 导航首页：把常用服务和书签聚合成一个面板',
+    repo: 'gethomepage/homepage',
+    image: 'gethomepage/homepage:latest',
+    fallback: '0.10',
+    container: 'homepage',
+    ports: [{ host: 3010, container: 3000, label: 'Web' }],
+    volumes: [{ kind: 'data', container: '/app/config' }],
+    env: { TZ: 'Asia/Shanghai' },
+    web: { port: 3010, path: '/' },
+  },
+  {
+    id: 'drawio',
+    name: 'Draw.io',
+    category: '工具',
+    icon: '✏️',
+    color: '#e5534b',
+    desc: '在线流程图/架构图/思维导图，默认存浏览器也可导出',
+    repo: 'jgraph/drawio',
+    image: 'jgraph/drawio:latest',
+    fallback: '24',
+    container: 'drawio',
+    ports: [{ host: 8580, container: 8080, label: 'Web' }],
+    volumes: [],
+    env: { TZ: 'Asia/Shanghai' },
+    web: { port: 8580, path: '/' },
+  },
 ];
 
 const BY_ID = new Map(CATALOG.map((a) => [a.id, a]));
+
+/** 各应用装好后怎么登录（新手最容易卡在这里）。 */
+const LOGIN_HINTS = {
+  navidrome: '首次打开创建管理员账号',
+  'lx-music': '默认 admin / admin，首次登录后请修改',
+  jellyfin: '首次打开按向导创建管理员账号',
+  alist: '默认 admin；初始密码见容器日志（或执行 alist admin random 重置）',
+  vaultwarden: '第一个注册的账号即管理员，建议先注册',
+  'uptime-kuma': '首次打开创建管理员账号',
+  filebrowser: '默认 admin / admin，登录后请修改',
+  memos: '首次打开注册账号',
+  adguardhome: '首次打开按向导设置账号',
+  syncthing: '默认无密码，首次打开可在设置里加 GUI 密码',
+  songloft: '首次打开按应用内提示登录',
+  pansou: '首次打开按应用内提示登录',
+  omnibox: '首次打开按应用内提示登录',
+  libretv: '默认无登录，直接打开',
+  'ysp-live': '无需登录，直接打开',
+  tailscale: '需填 Auth Key 或进容器登录',
+  gitea: '首次打开按向导创建管理员',
+  'it-tools': '无需登录',
+  'stirling-pdf': '无需登录',
+  'actual-budget': '首次打开设置服务器密码',
+  rsshub: '无需登录',
+  linkding: '用部署时设置的管理员账号密码登录',
+  changedetection: '默认无登录，可直接使用',
+  ntfy: '默认无需登录（可自行开启鉴权）',
+  gotify: '默认 admin / admin，登录后请修改',
+  homepage: '无需登录',
+  drawio: '无需登录',
+};
 
 /* ------------------------------------------------------------------ */
 /* 版本缓存                                                            */
@@ -677,6 +888,9 @@ function buildCompose(app, { dataRoot, mediaDir, port, extraEnv }) {
 
   if (app.privileged) lines.push('    privileged: true');
 
+  // 共享内存大小（部分应用如直播代理需要，默认 64MB 会不够）
+  if (app.shmSize) lines.push(`    shm_size: ${app.shmSize}`);
+
   if (app.networkMode) lines.push(`    network_mode: ${app.networkMode}`);
 
   if (app.capAdd && app.capAdd.length) {
@@ -782,6 +996,8 @@ function resolveParams(app, body, opts) {
 async function resolveImage(bin, app, onProgress) {
   const base = app.image;
   const log = [];
+  const startedAt = Date.now();
+  const overBudget = () => Date.now() - startedAt > MAX_PULL_TOTAL;
   const customMirror = loadAppsConfig().mirror;
   const say = (text) => {
     log.push(text);
@@ -805,12 +1021,12 @@ async function resolveImage(bin, app, onProgress) {
   }
 
   // 0.5) 用户自定义镜像加速地址优先：这是「不管什么网络都能装上」的兜底手段
-  if (customMirror) {
+  if (customMirror && !overBudget()) {
     const info = splitImage(base);
     const customRef = `${customMirror}/${info.path}`;
     say(`… 尝试自定义加速器 ${customMirror}`);
     if (await registryReachable(customMirror)) {
-      const res = await run(bin, ['pull', customRef], { timeout: PULL_TIMEOUT });
+      const res = await run(bin, ['pull', customRef], { timeout: MIRROR_PULL_TIMEOUT });
       if (res.code === 0) {
         say(`✓ 自定义加速器: 成功`);
         return { image: customRef, host: '自定义加速', mirror: customMirror, attempts: log };
@@ -824,6 +1040,10 @@ async function resolveImage(bin, app, onProgress) {
 
   // 1) 镜像站 → 官方（按仓库类型选对应镜像站）
   for (const attempt of pullCandidates(base)) {
+    if (overBudget()) {
+      say('⏱ 总时长已超限，停止继续尝试');
+      break;
+    }
     // 先探网络：官方源被墙、或镜像站已挂时直接跳过，不浪费一个完整超时
     const host = registryHostOf(attempt.ref);
     say(`… 尝试 ${attempt.host}（${host}）`);
@@ -831,7 +1051,8 @@ async function resolveImage(bin, app, onProgress) {
       say(`⤵ ${attempt.host}: 网络不可达，跳过`);
       continue;
     }
-    const res = await run(bin, ['pull', attempt.ref], { timeout: PULL_TIMEOUT });
+    const tmo = attempt.mirror ? MIRROR_PULL_TIMEOUT : PULL_TIMEOUT;
+    const res = await run(bin, ['pull', attempt.ref], { timeout: tmo });
     const ok = res.code === 0;
     const detail = (res.stderr || res.stdout || '').trim().split('\n').slice(-2).join(' ').slice(0, 160);
     say(`${ok ? '✓' : '✗'} ${attempt.host}: ${ok ? '成功' : detail}, ${res.code}`);
@@ -855,6 +1076,7 @@ async function catalog() {
 
   return {
     docker: { available: docker.available, version: docker.version, error: docker.error },
+    arch: process.arch,
     categories: [...new Set(CATALOG.map((a) => a.category))],
     apps: CATALOG.map((app) => {
       // FPK 应用：只提供 GitHub 跳转卡片，不涉及 Docker 部署
@@ -892,6 +1114,9 @@ async function catalog() {
         desc: app.desc,
         repo: app.repo,
         image: app.image,
+        needsProxy: /^ghcr\.io\//i.test(app.image || ''),
+        x86Only: Boolean(app.x86Only),
+        loginHint: LOGIN_HINTS[app.id] || '',
         fallbackVersion: app.fallback,
         version: release ? release.version : null,
         releaseUrl: release ? release.url : `https://github.com/${app.repo}/releases`,
@@ -1015,6 +1240,11 @@ async function deploy(ctx) {
   const app = BY_ID.get(id);
   if (!app) throw badRequest('应用不存在');
 
+  // 仅 x86 的应用（官方镜像无 arm64）在 ARM 设备上直接拒绝，避免白等一次失败
+  if (app.x86Only && process.arch !== 'x64') {
+    return { started: false, message: '该应用只提供 x86 镜像，当前 ARM 设备无法部署' };
+  }
+
   const docker = await dockerState();
   if (!docker.available) {
     throw new HttpError(
@@ -1114,7 +1344,9 @@ async function deployWorker(job, app, params, bin, hostIp) {
       '尝试记录：',
       ...resolved.attempts,
       '',
-      '可能原因：镜像站暂时不可用，或 NAS 无法访问镜像仓库。',
+      /^ghcr\.io\//i.test(resolved.image)
+        ? '该应用使用 GHCR 镜像，国内加速器普遍不稳定/已失效，建议自备代理或换用其它镜像。'
+        : '可能原因：镜像站暂时不可用，或 NAS 无法访问镜像仓库。',
       '可在 NAS 上手动导入镜像后，点「重试部署」：',
       `  docker pull ${resolved.image}`,
     ].join('\n');
@@ -1192,7 +1424,7 @@ async function deployWorker(job, app, params, bin, hostIp) {
 }
 
 function appsSettings() {
-  return { ...loadAppsConfig(), mirrorHint: '可选：填你自己的镜像加速地址（如 ghcr.dockerproxy.net），会最先尝试。' };
+  return { ...loadAppsConfig(), mirrorHint: '可选：填你自己的镜像加速地址，会最先尝试；留空则只用内置加速源。' };
 }
 
 function saveAppsSettings(ctx) {

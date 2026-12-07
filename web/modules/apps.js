@@ -45,30 +45,49 @@ function versionLabel(app) {
 /* 卡片                                                                */
 /* ------------------------------------------------------------------ */
 
-function appCard(app) {
-  // FPK 应用：只跳到 GitHub 下载/安装，不涉及 Docker 部署
-  if (app && app.link) {
-    const primary = button(app.linkText || '前往 GitHub 下载安装', () => window.open(app.linkUrl, '_blank', 'noopener'));
-    return el('article', { class: 'app-card' },
-      el('div', { class: 'app-card-head' },
-        el('div', {
-          class: 'app-icon',
-          style: { background: `linear-gradient(135deg, ${app.color}, color-mix(in srgb, ${app.color} 55%, #7c3aed))` },
-          text: app.icon,
-        }),
-        el('div', { class: 'app-title' },
-          el('h3', { text: app.name }),
-          el('span', { class: 'app-cat', text: app.category })),
-        el('div', { class: 'app-status' }, badge('GitHub 安装', 'accent'))),
-      el('p', { class: 'app-desc', text: app.desc }),
-      el('div', { class: 'app-meta' },
-        el('span', { class: 'app-version', text: app.pkg || 'FPK' }),
-        el('span', { class: 'app-source', text: 'GitHub Releases 手动安装' })),
-      el('div', { class: 'app-actions' },
-        primary,
-        button('查看仓库', () => window.open(app.githubUrl, '_blank', 'noopener'), { variant: 'ghost' })));
+/** 一键安装：不弹窗、不填参数，全用默认值直接后台部署；端口被占用自动换建议端口。 */
+async function quickInstall(app, btn) {
+  toast(`正在安装 ${app.name}…`, 'info');
+  let res;
+  try {
+    res = await api('/api/apps/deploy', { id: app.id }, { timeout: 30 * 1000 });
+    if (res && res.portBusy && res.suggestion) {
+      toast(`端口 ${res.port} 被占用，自动改用 ${res.suggestion}`, 'info');
+      res = await api('/api/apps/deploy', { id: app.id, port: res.suggestion }, { timeout: 30 * 1000 });
+    }
+  } catch (err) {
+    toast('安装失败：' + (err.message || err), 'error');
+    return;
   }
+  if (!res || res.started === false) {
+    toast(res && res.message ? res.message : '无法开始安装，请到「配置」里看看', 'warn');
+    return;
+  }
+  const jobId = res.jobId;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 10 * 60 * 1000) {
+    await new Promise((r) => setTimeout(r, 2000));
+    let s;
+    try {
+      s = await api('/api/apps/deploy/status?job=' + encodeURIComponent(jobId), undefined, { timeout: 15000 });
+    } catch {
+      continue;
+    }
+    if (!s.found) { toast('安装任务丢失，请重试', 'error'); return; }
+    if (s.phase === 'done') {
+      toast(`${app.name} 安装成功${app.loginHint ? ' · ' + app.loginHint : ''}`, 'ok');
+      window.dispatchEvent(new CustomEvent('apps:refresh'));
+      return;
+    }
+    if (s.phase === 'error') {
+      toast('安装失败：' + (s.error || '未知原因') + '（可在「配置」查看详情）', 'error');
+      return;
+    }
+  }
+  toast('安装超时，可稍后在 Docker 页确认或重试', 'warn');
+}
 
+function appCard(app) {
   const version = el('span', {
     class: 'app-version',
     text: versionLabel(app),
@@ -92,8 +111,13 @@ function appCard(app) {
       toast(`${app.name} 已启动`, 'ok');
       await loadCatalog();
     }));
+  } else if (app.x86Only && catalog && catalog.arch && catalog.arch !== 'x64') {
+    primary = button('仅支持 x86', () => {}, { variant: 'ghost' });
+    primary.disabled = true;
+  } else if (app.needsMedia) {
+    primary = button('选目录安装', () => openDeploy(app));
   } else {
-    primary = button('一键部署', () => openDeploy(app));
+    primary = button('一键安装', () => action(primary, () => quickInstall(app, primary)));
   }
 
   return el('article', { class: 'app-card' },
@@ -108,9 +132,12 @@ function appCard(app) {
         el('span', { class: 'app-cat', text: app.category })),
       el('div', { class: 'app-status' }, status)),
     el('p', { class: 'app-desc', text: app.desc }),
+    app.loginHint ? el('div', { class: 'hint', style: { marginTop: '2px' }, text: '登录：' + app.loginHint }) : null,
     el('div', { class: 'app-meta' },
       version,
-      el('span', { class: 'app-source', text: app.running ? '容器运行中' : '官方镜像' })),
+      el('span', { class: 'app-source', text: app.running ? '容器运行中' : '官方镜像' }),
+      app.needsProxy ? badge('需自备加速', 'warn') : null,
+      app.x86Only ? badge('仅 x86', 'warn') : null),
     el('div', { class: 'app-actions' },
       primary,
       button('配置', () => openDeploy(app), { variant: 'ghost' })));
@@ -299,6 +326,7 @@ function openDeploy(app) {
         if (!r.url && r.consoleUrl) links.push(el('a', { class: 'btn btn-primary', href: r.consoleUrl, target: '_blank', rel: 'noopener', text: '打开管理台' }));
         statusBox.replaceChildren(
           note('部署成功，容器已经启动。', 'ok'),
+          app.loginHint ? note('登录：' + app.loginHint, 'info') : null,
           r.imageHost && r.imageHost !== '官方'
             ? note(`镜像来源：${r.imageHost}${r.imageHost === '本地' ? '（本机已有缓存）' : '（已自动使用国内加速源）'}`, 'info')
             : null,
@@ -320,6 +348,7 @@ function openDeploy(app) {
   function showDeployError(message, detail) {
     statusBox.replaceChildren(
       note('部署失败：' + message, 'error'),
+      app.needsProxy ? note('该应用为 GHCR 镜像，国内直连/加速普遍不稳定，建议自备代理或换用其它镜像。', 'warn') : null,
       detail ? codeBlock(detail, { title: '失败详情（含每个镜像源的尝试记录）', lang: 'text' }) : null,
       el('div', { class: 'form-actions' },
         button('重试部署', () => deployBtn.click(), { variant: 'primary' }),
@@ -336,7 +365,7 @@ function openDeploy(app) {
   });
 
   // 自定义镜像加速地址：某些网络下内置加速源都不可用时的兜底
-  const mirrorInput = input({ value: '', placeholder: '可选，如 ghcr.dockerproxy.net' });
+  const mirrorInput = input({ value: '', placeholder: '可选，填你自己的可用加速地址' });
   const saveMirrorBtn = button('保存', () => action(saveMirrorBtn, async () => {
     const res = await api('/api/apps/settings', { mirror: String(mirrorInput.value || '').trim() });
     mirrorInput.value = res.mirror || '';
@@ -376,7 +405,7 @@ function openDeploy(app) {
           el('div', { class: 'port-row' },
             mirrorInput,
             saveMirrorBtn),
-          '拉不动官方镜像时填写你自己的加速地址（如 ghcr.dockerproxy.net），部署时会最先尝试；留空则只用内置加速源'),
+          '拉不动官方镜像时填写你自己的可用加速地址，部署时会最先尝试；留空则只用内置加速源'),
         previewBtn,
         preview),
       statusBox),

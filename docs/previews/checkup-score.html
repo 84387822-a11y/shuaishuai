@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一键体检 · 评分样式候选（效果预览）</title>
+<style>
+  :root{
+    --bg:#070a12; --bg-soft:#0a101c; --panel:rgba(15,22,36,.86); --panel-solid:#0e1626;
+    --border:rgba(148,173,214,.14); --border-strong:rgba(148,173,214,.26);
+    --text:#e7eefb; --muted:#7787a3; --accent:#4dabf7; --accent-soft:rgba(77,171,247,.14);
+    --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444;
+    --ok-soft:rgba(34,197,94,.10); --warn-soft:rgba(245,158,11,.12); --bad-soft:rgba(239,68,68,.13);
+    --mono:ui-monospace,"SFMono-Regular",Consolas,monospace;
+  }
+  html[data-theme="light"]{
+    --bg:#f7f8fa; --bg-soft:#f2f4f7; --panel:#ffffff; --panel-solid:#ffffff;
+    --border:#e6e8ee; --border-strong:#d9dde6;
+    --text:#111827; --muted:#8a93a5; --accent:#2563eb; --accent-soft:#eff4ff;
+    --ok:#16a34a; --warn:#d97706; --danger:#dc2626;
+    --ok-soft:rgba(22,163,74,.07); --warn-soft:rgba(217,119,6,.08); --bad-soft:rgba(220,38,38,.07);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:14px/1.6 -apple-system,"Microsoft YaHei","PingFang SC",sans-serif;padding:26px}
+  .wrap{max-width:760px;margin:0 auto;display:grid;gap:14px}
+  .sec-title{font-size:13px;color:var(--muted);border-bottom:1px dashed var(--border-strong);padding-bottom:6px}
+
+  .row{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  h1{font-size:18px;display:flex;align-items:center;gap:8px}
+  .btn{background:linear-gradient(135deg,#4dabf7,#6f8cf7);color:#04101f;border:0;padding:7px 13px;border-radius:9px;font-weight:700;cursor:pointer;font-size:12.5px}
+  .time{color:var(--muted);font-size:12px}
+  .ml{margin-left:auto}
+
+  /* 进度条 */
+  .bar{width:96px;height:6px;border-radius:4px;background:var(--border-strong);overflow:hidden}
+  .bar>i{display:block;height:100%;border-radius:4px}
+
+  /* A 顶栏嵌入式 */
+  .opt{border:1px solid var(--border);border-radius:13px;padding:12px 14px;background:var(--panel)}
+  .opt .lab{font-size:11px;color:var(--muted);letter-spacing:.5px;margin-bottom:8px}
+  .opt .lab b{color:var(--accent)}
+  .score-a{display:flex;align-items:center;gap:9px}
+  .score-a .num{font-size:19px;font-weight:800;line-height:1}
+  .score-a .txt{font-size:12.5px;font-weight:600}
+
+  /* B 独立薄卡 */
+  .score-b{display:flex;align-items:center;gap:14px}
+  .score-b .big{font-size:30px;font-weight:800;line-height:1}
+  .score-b .mid{flex:1;min-width:0}
+  .score-b .mid .bar{width:100%;max-width:200px}
+  .score-b .lv{font-weight:700;font-size:13px}
+  .score-b .sub{color:var(--muted);font-size:11.5px}
+  .score-b .rt{display:flex;gap:13px;font-size:12px;color:var(--muted)}
+  .score-b .rt b{font-weight:700}
+  .score-b .rt b.ok{color:var(--ok)} .score-b .rt b.warn{color:var(--warn)} .score-b .rt b.bad{color:var(--danger)}
+
+  /* C 纯胶囊 */
+  .score-c{display:inline-flex;align-items:center;gap:7px;background:var(--warn-soft);border:1px solid var(--warn);color:var(--warn);border-radius:99px;padding:5px 13px}
+  .score-c .n{font-size:16px;font-weight:800}
+  .score-c .t{font-size:12px}
+
+  .preview-stamp{position:fixed;right:12px;top:12px;font-size:11px;color:var(--muted);border:1px dashed var(--border-strong);padding:3px 8px;border-radius:8px;background:var(--bg);z-index:6}
+  #toggle{position:fixed;right:12px;top:42px;z-index:6;font-size:12px;background:var(--bg-soft);color:var(--text);border:1px solid var(--border-strong);padding:5px 11px;border-radius:9px;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="preview-stamp">效果预览 · 评分候选 · 77 分需留意</div>
+<button id="toggle" type="button">🌙 夜晚</button>
+
+<div class="wrap">
+  <div class="sec-title">一键体检 · 评分样式 · 3 款候选择一</div>
+
+  <!-- A 顶栏嵌入式：标题行右侧 -->
+  <div class="opt">
+    <div class="lab">A · 顶栏嵌入式（标题行右侧）</div>
+    <div class="row">
+      <h1>🩺 一键体检</h1>
+      <span class="score-a ml">
+        <span class="num" style="color:var(--warn)">77</span>
+        <span class="bar"><i style="width:77%;background:var(--warn)"></i></span>
+        <span class="txt" style="color:var(--warn)">基本正常</span>
+      </span>
+      <span class="time">⏱ 刚刚</span>
+      <button class="btn" type="button">重新体检</button>
+    </div>
+  </div>
+
+  <!-- B 独立薄卡 -->
+  <div class="opt">
+    <div class="lab">B · 独立薄卡（页面顶部一行）</div>
+    <div class="score-b">
+      <div class="big" style="color:var(--warn)">77</div>
+      <div class="mid">
+        <div class="lv" style="color:var(--warn)">基本正常</div>
+        <div class="bar"><i style="width:77%;background:var(--warn)"></i></div>
+        <div class="sub">离「良好」还差 3 分 · 有 5 项注意 1 项异常</div>
+      </div>
+      <div class="rt">
+        <span>正常 <b class="ok">8</b></span>
+        <span>注意 <b class="warn">5</b></span>
+        <span>异常 <b class="bad">1</b></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- C 纯胶囊 -->
+  <div class="opt">
+    <div class="lab">C · 纯胶囊（极简）</div>
+    <div class="score-c"><span class="n">77</span><span class="t">需留意</span></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var q = new URLSearchParams(location.search);
+  var t = q.get('theme') || localStorage.getItem('prev-theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  document.documentElement.dataset.theme = t;
+  var b = document.getElementById('toggle');
+  function sync(){ b.dataset.cur = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'; b.textContent = b.dataset.cur === 'light' ? '🌞 白天' : '🌙 夜晚'; }
+  b.addEventListener('click', function(){ document.documentElement.dataset.theme = b.dataset.cur === 'light' ? 'dark' : 'light'; localStorage.setItem('prev-theme', document.documentElement.dataset.theme); sync(); });
+  sync();
+})();
+</script>
+</body>
+</html>

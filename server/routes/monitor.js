@@ -733,7 +733,9 @@ function wmoText(code) {
 function loadWeatherConfig() {
   try {
     const cfg = JSON.parse(fs.readFileSync(WEATHER_CONFIG, 'utf8'));
-    if (cfg && Number.isFinite(cfg.latitude) && Number.isFinite(cfg.longitude)) return cfg;
+    if (!cfg || typeof cfg !== 'object') return null;
+    // 只要有城市名即可（坐标/城市代码可能缺失，天气阶段会按名解析）
+    if (cfg.city) return cfg;
     return null;
   } catch {
     return null;
@@ -924,6 +926,32 @@ function numOrNull(v) {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * 中国天气网按城市名解析城市代码（覆盖全国县级以上，含县城）。
+ * Open-Meteo 地理编码查不到的小城市，用它兜底：拿到 wcnCode 后天气直接走中国天气网。
+ * 返回 { city, wcnCode } 或 null（接口限流/未找到）。
+ */
+async function resolveWcnCity(city) {
+  const st = await fetchText(
+    `${WCN_SEARCH}?cityname=${encodeURIComponent(city)}`,
+    WEATHER_TIMEOUT,
+    'http://www.weather.com.cn/'
+  );
+  const a = st.indexOf('[');
+  const b = st.lastIndexOf(']');
+  if (a < 0 || b < 0) return null;
+  let list = [];
+  try { list = JSON.parse(st.slice(a, b + 1)); } catch { list = []; }
+  if (!list.length) return null;
+  const ref = String(list[0].ref || '');
+  const code = ref.split('~')[0];
+  if (!code) return null;
+  // name 可能带后缀（如“北京”），去掉城市名里的括号/序号等杂质
+  const raw = String(list[0].name || '').trim();
+  const name = raw.replace(/[（(].*[)）]/g, '').trim();
+  return { city: name || city, wcnCode: code };
+}
+
 async function fetchWcn(config) {
   const city = String(config.city || '').replace(/\s+/g, '');
   if (!city) throw new Error('缺少城市名');
@@ -1010,22 +1038,80 @@ async function weatherDiag() {
   return { city: cfg.city, results };
 }
 
+/** 常见城市坐标（内置，避免国内地理编码不可达时「找不到城市」）。[纬度, 经度] */
+const CITY_COORDS = {
+  北京: [39.9042, 116.4074], 上海: [31.2304, 121.4737], 天津: [39.3434, 117.3616], 重庆: [29.5630, 106.5516],
+  广州: [23.1291, 113.2644], 深圳: [22.5431, 114.0579], 杭州: [30.2741, 120.1551], 南京: [32.0603, 118.7969],
+  武汉: [30.5928, 114.3055], 成都: [30.5728, 104.0668], 西安: [34.3416, 108.9398], 苏州: [31.2989, 120.5853],
+  宁波: [29.8683, 121.5440], 温州: [27.9938, 120.6994], 嘉兴: [30.7522, 120.7500], 绍兴: [30.0024, 120.5811],
+  金华: [29.0786, 119.6470], 台州: [28.6562, 121.4208], 湖州: [30.8703, 120.0933], 衢州: [28.9359, 118.8742],
+  丽水: [28.4517, 119.9217], 舟山: [29.9853, 122.2072], 无锡: [31.4909, 120.3119], 常州: [31.8107, 119.9741],
+  南通: [31.9802, 120.8943], 徐州: [34.2058, 117.2841], 扬州: [32.3942, 119.4129], 镇江: [32.1878, 119.4250],
+  泰州: [32.4558, 119.9230], 盐城: [33.3477, 120.1616], 淮安: [33.5975, 119.0153], 连云港: [34.5967, 119.2216],
+  宿迁: [33.9631, 118.2752], 福州: [26.0745, 119.2965], 厦门: [24.4798, 118.0894], 泉州: [24.8741, 118.6757],
+  漳州: [24.5130, 117.6471], 莆田: [25.4310, 119.0078], 宁德: [26.6656, 119.5479], 南昌: [28.6820, 115.8579],
+  九江: [29.7051, 116.0019], 赣州: [25.8309, 114.9350], 合肥: [31.8206, 117.2272], 济南: [36.6512, 117.1201],
+  青岛: [36.0671, 120.3826], 烟台: [37.4638, 121.4479], 潍坊: [36.7069, 119.1618], 临沂: [35.1047, 118.3564],
+  淄博: [36.8131, 118.0548], 郑州: [34.7466, 113.6254], 洛阳: [34.6197, 112.4540], 开封: [34.7971, 114.3075],
+  长沙: [28.2282, 112.9388], 株洲: [27.8274, 113.1340], 湘潭: [27.8297, 112.9441], 衡阳: [26.8932, 112.5719],
+  岳阳: [29.3571, 113.1289], 石家庄: [38.0428, 114.5149], 唐山: [39.6305, 118.1802], 保定: [38.8740, 115.4646],
+  廊坊: [39.5383, 116.6838], 邯郸: [36.6256, 114.5391], 太原: [37.8706, 112.5489], 大同: [40.0768, 113.3001],
+  呼和浩特: [40.8424, 111.7490], 包头: [40.6574, 109.8403], 沈阳: [41.8057, 123.4315], 大连: [38.9140, 121.6147],
+  鞍山: [41.1086, 122.9946], 长春: [43.8171, 125.3235], 吉林: [43.8378, 126.5490], 哈尔滨: [45.8038, 126.5340],
+  大庆: [46.5891, 125.1040], 昆明: [25.0389, 102.7183], 大理: [25.6065, 100.2676], 丽江: [26.8721, 100.2299],
+  贵阳: [26.6470, 106.6302], 南宁: [22.8170, 108.3665], 桂林: [25.2736, 110.2900], 海口: [20.0440, 110.1999],
+  三亚: [18.2528, 109.5119], 兰州: [36.0611, 103.8343], 西宁: [36.6171, 101.7782], 银川: [38.4872, 106.2309],
+  乌鲁木齐: [43.8256, 87.6168], 拉萨: [29.6520, 91.1721], 香港: [22.3193, 114.1694], 澳门: [22.1987, 113.5439],
+  台北: [25.0330, 121.5654], 高雄: [22.6273, 120.3014], 东莞: [23.0207, 113.7518], 佛山: [23.0215, 113.1214],
+  珠海: [22.2707, 113.5767], 中山: [22.5176, 113.3928], 惠州: [23.1115, 114.4152], 汕头: [23.3541, 116.6819],
+  湛江: [21.2707, 110.3594], 江门: [22.5789, 113.0819], 肇庆: [23.0469, 112.4653], 柳州: [24.3146, 109.4280],
+  北海: [21.4733, 109.1193], 绵阳: [31.4675, 104.6796], 宜昌: [30.6919, 111.2865], 襄阳: [32.0090, 112.1224],
+};
+
+function normCity(s) {
+  return String(s || '').replace(/\s+/g, '').replace(/(特别行政区|自治区|自治州|地区|省|市|县|区)$/g, '');
+}
+
+function cityCoords(name) {
+  const raw = String(name || '').trim();
+  if (!raw) return null;
+  for (const key of [raw, normCity(raw)]) {
+    const hit = CITY_COORDS[key];
+    if (hit) return { name: key, lat: hit[0], lon: hit[1] };
+  }
+  return null;
+}
+
 async function weatherStatus(ctx, saveCity) {
   // 保存城市：先地理编码得到经纬度，再立即拉一次天气
   if (saveCity !== undefined && saveCity !== null && saveCity !== '') {
     const city = str(saveCity, '城市', { max: 64 });
-    const geo = await fetchJson(
-      `${GEO_URL}?name=${encodeURIComponent(city)}&count=1&language=zh&format=json`,
-      WEATHER_TIMEOUT
-    );
-    const hit = geo && geo.results && geo.results[0];
-    if (!hit) throw new HttpError(404, `找不到城市：${city}，请换个更常见的城市名`);
-    const cfg = {
-      city: hit.name,
-      country: hit.country_code || '',
-      latitude: hit.latitude,
-      longitude: hit.longitude,
-    };
+    let cfg = null;
+    // 0) 内置常见城市坐标：最稳，不走境外地理编码（温州等主要城市都能取到）
+    const local = cityCoords(city);
+    if (local) cfg = { city: local.name, country: 'CN', latitude: local.lat, longitude: local.lon };
+    // 1) Open-Meteo 地理编码（内置表没有的城市再试）
+    if (!cfg) {
+      try {
+        const geo = await fetchJson(
+          `${GEO_URL}?name=${encodeURIComponent(city)}&count=1&language=zh&format=json`,
+          WEATHER_TIMEOUT
+        );
+        const hit = geo && geo.results && geo.results[0];
+        if (hit) {
+          cfg = { city: hit.name, country: hit.country_code || '', latitude: hit.latitude, longitude: hit.longitude };
+        }
+      } catch { /* 境外地理编码常不可达，继续走中国天气网 */ }
+    }
+    // 2) 中国天气网按城市名解析（覆盖全国县级以上，含县城）
+    if (!cfg) {
+      try {
+        const cn = await resolveWcnCity(city);
+        if (cn) cfg = { city: cn.city, wcnCode: cn.wcnCode, country: 'CN', provider: 'cn' };
+      } catch { /* 中国天气网不可用则继续 */ }
+    }
+    // 3) 仍解析不到：保存城市名即可，天气阶段再用中国天气网按名解析（不再直接报「找不到城市」）
+    if (!cfg) cfg = { city, country: 'CN', provider: 'cn-name' };
     saveWeatherConfig(cfg);
     weatherCache = { ts: 0, data: null }; // 强制重新拉取
     return { enabled: true, set: true, message: `已设置为 ${cfg.city}`, ...(await loadWeather()) };
@@ -1047,6 +1133,18 @@ async function weatherStatus(ctx, saveCity) {
 async function loadWeather(cfg) {
   const config = cfg || loadWeatherConfig();
   if (!config) return { error: '未配置天气城市', cached: 0 };
+
+  // 已解析出中国天气网城市代码时，国内优先走中国天气网（覆盖全国县级以上、国内域名稳定）
+  if (String(config.wcnCode || '').trim()) {
+    try {
+      const out = await fetchWcn(config);
+      weatherCache = { ts: Date.now(), data: out };
+      saveLastWeather(out);
+      return { ...out, source: 'wcn' };
+    } catch (err) {
+      // 中国天气网不可用则继续走下面的海外源兜底
+    }
+  }
 
   // 允许强制指定数据源：SS_WEATHER_PROVIDER=wttr 时跳过 Open-Meteo
   if (String(process.env.SS_WEATHER_PROVIDER || '').toLowerCase() === 'wttr') {

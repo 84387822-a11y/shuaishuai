@@ -51,6 +51,11 @@ export async function render(root) {
     return targets.filter((t) => selected.has(t.id)).reduce((s, t) => s + (t.size || 0), 0);
   }
 
+  function titleOf(id) {
+    const t = targets.find((x) => x.id === id);
+    return t ? t.title : id;
+  }
+
   function paintSummary() {
     const count = selected.size;
     const size = pickedSize();
@@ -106,9 +111,23 @@ export async function render(root) {
     selected.clear();
     try {
       const d = await api('/api/cleanup/scan');
-      targets = d.targets || [];
-      categories = d.categories || [];
-      total = d.total || 0;
+      // 只保留「确实有东西可清」的项：size 和 count 都为 0 的直接不显示，
+      // 避免清理完之后仍挂着一张空卡片（看着像没清干净）。
+      const raw = (d.targets || []).filter((t) => (t.size || 0) > 0 || (t.count || 0) > 0);
+      targets = raw;
+      total = raw.reduce((s, t) => s + (t.size || 0), 0);
+
+      // 分类按过滤后的实际项重新汇总，避免图例里残留 0 B 的空分类
+      const byCat = new Map();
+      for (const t of raw) {
+        const name = t.category || '其它';
+        const entry = byCat.get(name) || { name, size: 0, count: 0 };
+        entry.size += t.size || 0;
+        entry.count += t.count || 1;
+        byCat.set(name, entry);
+      }
+      categories = [...byCat.values()];
+
       // 安全项默认勾选，用户点一下就能清理；「需确认」保持不勾选
       for (const t of targets) if (t.safe) selected.add(t.id);
       paintSummary();
@@ -197,19 +216,21 @@ export async function render(root) {
       const showSize = freed > 0 ? freed : estimated;
       resultBox.replaceChildren(
         note(
-          `本次清理 ${okCount} 项${failed.length ? `，${failed.length} 项失败` : ''}，约释放 ${fmtSize(showSize)}。`,
+          freed > 0
+            ? `本次清理 ${okCount} 项${failed.length ? `，${failed.length} 项失败` : ''}，约释放 ${fmtSize(freed)}。`
+            : `本次清理完成 ${okCount} 项${failed.length ? `，${failed.length} 项失败` : ''}。`,
           failed.length ? 'warn' : 'ok'
         ),
         failed.length
-          ? el('ul', { class: 'clean-list' }, ...failed.map((x) => el('li', { text: `${x.id}：${x.detail || '失败'}` })))
+          ? el('ul', { class: 'clean-list' }, ...failed.map((x) => el('li', { text: `${titleOf(x.id)}：${x.detail || '失败'}` })))
           : null
       );
-      if (freed > 0) {
-        toast(`已释放约 ${fmtSize(freed)} 空间`, 'ok');
-      } else if (failed.length) {
+      if (failed.length) {
         toast(`${failed.length} 项清理失败，详情见下方`, 'error');
+      } else if (freed > 0) {
+        toast(`清理完成，释放约 ${fmtSize(freed)} 空间`, 'ok');
       } else {
-        toast('清理完成，但没有可释放的空间（可能已被清理过）', 'warn');
+        toast(`清理完成（${okCount} 项）`, 'ok');
       }
       document.querySelectorAll('.modal-overlay').forEach((o) => o.remove());
       document.body.classList.remove('modal-open');

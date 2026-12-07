@@ -1,6 +1,6 @@
 # AGENTS.md —— 给 AI 助手的项目规则（OpenCode 自动读取）
 
-**NAS助手**（`shuaishuai-nas`）：面向飞牛 fnOS 的本地 Web 工具箱。后端 Node.js 内置模块，前端原生 ES Module，**零第三方依赖、无框架、无构建**。当前版本 **1.0.9**，仓库 `github.com/84387822-a11y/shuaishuai-nas`。
+**NAS助手**（`shuaishuai-nas`）：面向飞牛 fnOS 的本地 Web 工具箱。后端 Node.js 内置模块，前端原生 ES Module，**零第三方依赖、无框架、无构建**。当前版本 **1.1.0**，仓库 `github.com/84387822-a11y/shuaishuai-nas`。
 
 参考全文：`docs/HANDOFF.md`（项目全貌）、`docs/OPENCODE.md`（接入）、`docs/TASKS.md`（协作分工）。
 
@@ -26,6 +26,7 @@
 - 涉及 fnOS 真机才有的行为（真实 `appcenter-cli`、应用包布局、网关路由），本地无法完全模拟：**一次攒成一批改动再交付**，并在交付说明里写清「哪些需要真机确认」。
 - 「应用市场」（聚合第三方 fpk 源、命令行安装）已按用户要求删除，只保留「应用中心」；不要擅自加回。
 - 是否**推送到 GitHub**：默认**先问用户**，确认后才推。不要擅自创建 Release/上传安装包。
+- **打包/发布前必须提醒用户确认致谢名单**：同步 `THANKS.md`、`web/modules/about.js` 的 `THANKS_LIST` 与 Release 说明，避免漏人。
 
 ## 标准流程
 ```bash

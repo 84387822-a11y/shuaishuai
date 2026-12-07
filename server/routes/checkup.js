@@ -58,7 +58,6 @@ const CATEGORIES = [
   { key: 'cleanup', label: '可清理垃圾' },
   { key: 'raid', label: '阵列与文件系统' },
   { key: 'network', label: '网络' },
-  { key: 'service', label: '关键服务' },
   { key: 'docker', label: 'Docker' },
   { key: 'security', label: '安全基线' },
   { key: 'log', label: '内核日志' },
@@ -379,34 +378,6 @@ async function networkItems() {
   return items;
 }
 
-/* ---------------- 关键服务 ---------------- */
-
-const KEY_SERVICES = [
-  { key: 'smbd', label: 'SMB 共享' },
-  { key: 'nfsd', label: 'NFS' },
-  { key: 'sshd', label: 'SSH' },
-  { key: 'dockerd', label: 'Docker 引擎' },
-];
-
-async function serviceItems() {
-  const items = [];
-  if (!isLinux) return items;
-  const pgrep = findBin('pgrep');
-  if (!pgrep) return items;
-
-  for (const svc of KEY_SERVICES) {
-    const r = await run(pgrep, ['-x', svc.key], { timeout: 5000 });
-    const running = r.code === 0;
-    items.push(item(
-      'svc:' + svc.key, 'service', svc.label,
-      running ? 'ok' : 'warn',
-      running ? '运行中' : '未运行',
-      running ? '' : `如果确实在用该服务，请到 fnOS 应用/系统设置里启动（${svc.key}）`,
-    ));
-  }
-  return items;
-}
-
 /* ---------------- Docker ---------------- */
 
 async function dockerItems() {
@@ -525,20 +496,14 @@ function demoData() {
     mk('memory', 'memory', '内存占用', 'ok', '已用 54%（4102 MB / 7616 MB）'),
     mk('swap', 'memory', '交换分区', 'ok', '已用 12%（240 MB / 2048 MB）'),
     mk('disk:/', 'storage', '容量 /', 'ok', '已用 38%（剩 39.7 GB / 共 64.0 GB）'),
-    mk('disk:/vol1', 'storage', '容量 /vol1', 'warn', '已用 88%（剩 0.5 TB / 共 4.0 TB）', '空间紧张，可到「系统清理」回收日志与缓存，或「文件管理」查大文件'),
+    mk('disk:/vol1', 'storage', '容量 /vol1', 'warn', '已用 88%（剩 0.5 TB / 共 4.0 TB）', '空间紧张，可到「系统清理」回收缓存，或用「硬盘存储」的类型占用图看大文件'),
     mk('cleanup', 'cleanup', '可清理垃圾', 'warn', '约 317.3 MB 可释放（容器与镜像 200.6 MB、应用与文件 116.7 MB）', '点上方「去系统清理」勾选后一键释放'),
-    mk('smart:/dev/sda', 'health', '硬盘 /dev/sda', 'ok', '健康状态正常 · 931.51 GB · 31 °C'),
-    mk('smart:/dev/sdb', 'health', '硬盘 /dev/sdb', 'ok', '健康状态正常 · 119.24 GB'),
     mk('raid', 'raid', '阵列与文件系统', 'ok', '未检测到软阵列，文件系统无异常上报'),
     mk('gateway', 'network', '网关连通', 'ok', '网关 192.168.1.1 可达'),
     mk('dns', 'network', 'DNS 解析', 'ok', '域名解析正常'),
-    mk('svc:smbd', 'service', 'SMB 共享', 'ok', '运行中'),
-    mk('svc:docker', 'service', 'Docker 引擎', 'ok', '运行中'),
-    mk('svc:nfsd', 'service', 'NFS', 'warn', '未运行', '如果确实在用该服务，请到 fnOS 应用/系统设置里启动（nfsd）'),
     mk('docker', 'docker', 'Docker 容器', 'ok', '运行中 6 个 · 未运行 1 个', '未运行：qbittorrent（若是主动停止可忽略）'),
     mk('ssh', 'security', 'SSH 配置', 'ok', 'root 登录 no · 密码登录 no'),
-    mk('firewall', 'security', '防火墙', 'warn', '未检测到启用的防火墙', 'NAS 暴露在局域网/公网时建议开启防火墙规则'),
-    mk('ports', 'security', '对外高危端口', 'ok', '未发现对外开放的高危端口'),
+    mk('ports', 'security', '对外监听端口', 'ok', '未发现对外开放的高危端口'),
     mk('log-err', 'log', '内核错误日志', 'ok', '没有错误日志'),
   ];
   return finish(items, true, {
@@ -584,7 +549,6 @@ async function loadScan() {
     storageItems(),
     raidItems(),
     networkItems(),
-    serviceItems(),
     dockerItems(),
     securityItems(),
     logItems(),

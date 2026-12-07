@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NAS助手 · 全站简约风格预览</title>
+<style>
+  :root{
+    --bg-h:#0a0d12;--sf-h:#11151d;--st-h:#181d28;--tx-h:#eceef2;--mt-h:#7b8290;--li-h:rgba(255,255,255,.08);--li2-h:rgba(255,255,255,.16);
+    --ac-h:#7ba9f0;--ok-h:#3fb68b;--wa-h:#c99a3c;--ba-h:#e5544c;
+    --bg-l:#f7f8f9;--sf-l:#ffffff;--st-l:#eef0f3;--tx-l:#171a1f;--mt-l:#7a808c;--li-l:#e6e9ee;--li2-l:#d3d8df;
+    --ac-l:#2b6ed7;--ok-l:#12805c;--wa-l:#a5770a;--ba-l:#c53030;
+  }
+  html[data-theme="dark"]{--bg:var(--bg-h);--sf:var(--sf-h);--st:var(--st-h);--tx:var(--tx-h);--mt:var(--mt-h);--li:var(--li-h);--li2:var(--li2-h);--ac:var(--ac-h);--ok:var(--ok-h);--wa:var(--wa-h);--ba:var(--ba-h)}
+  html[data-theme="light"]{--bg:var(--bg-l);--sf:var(--sf-l);--st:var(--st-l);--tx:var(--tx-l);--mt:var(--mt-l);--li:var(--li-l);--li2:var(--li2-l);--ac:var(--ac-l);--ok:var(--ok-l);--wa:var(--wa-l);--ba:var(--ba-l)}
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--tx);font:400 13.5px/1.55 -apple-system,"SF Pro Text","Inter","Microsoft YaHei","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+  .MONO{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+
+  .shell{display:grid;grid-template-columns:228px minmax(0,1fr);height:100vh}
+  .side{border-right:1px solid var(--li);background:var(--sf);display:flex;flex-direction:column;padding:18px 14px 14px}
+  .brand{display:flex;align-items:center;gap:10px;padding:0 6px 16px}
+  .brand .mk{width:30px;height:30px;border-radius:8px;background:var(--ac);display:grid;place-items:center;font-weight:800;color:var(--bg)}
+  .brand b{font-size:14px;letter-spacing:.02em}
+  .brand span{font-size:10px;color:var(--mt);letter-spacing:.14em;text-transform:uppercase}
+
+  .grp{font-size:10.5px;letter-spacing:.12em;color:var(--mt);text-transform:uppercase;padding:14px 8px 5px}
+  .grp:first-child{padding-top:4px}
+  .ni{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:7px;color:var(--mt);font-size:13px;cursor:pointer;margin-bottom:1px}
+  .ni:hover{color:var(--tx)}
+  .ni.on{background:var(--ac);color:var(--bg);font-weight:600}
+  .ni .dot{width:6px;height:6px;border-radius:50%;background:transparent;flex:none}
+  .ni.on .dot{background:var(--bg)}
+  .side-foot{margin-top:auto;padding-top:12px;border-top:1px solid var(--li);font-size:10.5px;color:var(--mt);display:flex;justify-content:space-between;align-items:center}
+
+  .main{overflow:auto;position:relative}
+  .page{max-width:640px;margin:0 auto;padding:34px 34px 60px;display:grid;gap:26px}
+  .tbar{display:flex;align-items:center;gap:12px}
+  .tbar h1{font-size:17px;font-weight:650}
+  .tbar .sp{margin-left:auto;display:flex;gap:8px}
+
+  .bt{font:600 12.5px inherit;border-radius:8px;padding:8px 14px;cursor:pointer;border:1px solid var(--li2);background:transparent;color:var(--tx);white-space:nowrap}
+  .bt.ac{background:var(--ac);border-color:var(--ac);color:var(--bg)}
+  .bt.gh{background:transparent;border-color:transparent;color:var(--mt)}
+  .bt.ba{color:var(--ba);border-color:var(--ba)}
+  .bt:disabled{opacity:.5;cursor:default}
+
+  .num{font:250 60px/1 var(--m) ;letter-spacing:-.03em}
+  .num .u{font:400 13px inherit;color:var(--mt);letter-spacing:0}
+  .num.ok{color:var(--ok)} .num.wa{color:var(--wa)} .num.ba{color:var(--ba)}
+  .kv{margin-top:12px}
+  .kv .t{font-size:13px;font-weight:500}
+  .kv .t .e{font-weight:700;color:var(--wa)}
+  .kv .s{color:var(--mt);font-size:12px;margin-top:4px}
+
+  .sec{display:grid;gap:14px}
+  .secT{font-size:11px;letter-spacing:.12em;color:var(--mt);text-transform:uppercase}
+  .row{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--li)}
+  .row:last-child{border-bottom:0}
+  .dot{width:7px;height:7px;border-radius:50%;flex:none}
+  .dot.ok{background:var(--ok)} .dot.wa{background:var(--wa)} .dot.ba{background:var(--ba)} .dot.mt{background:var(--li2)}
+  .r-main{flex:1;min-width:0}
+  .r-main .t{font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .r-main .t .tag{font-weight:400;color:var(--mt);font-size:12px}
+  .r-main .s{color:var(--mt);font-size:12px;margin-top:2px}
+  .r-main .s code{font:11.5px var(--m);background:var(--st);padding:1px 5px;border-radius:4px}
+  .r-right{margin-left:auto;display:flex;gap:7px;align-items:center;flex:none}
+  .lvl{font-size:11px;font-weight:600}
+  .lvl.ok{color:var(--ok)} .lvl.wa{color:var(--wa)} .lvl.ba{color:var(--ba)} .lvl.mt{color:var(--mt)}
+  .mtx{display:flex;align-items:baseline;gap:26px;padding:6px 0 16px;border-bottom:1px solid var(--li)}
+  .mtx .m .v{font:600 19px/1 var(--m)}
+  .mtx .m .lb{font-size:10.5px;color:var(--mt);letter-spacing:.05em;margin-top:3px}
+  .vol .hd{display:flex;justify-content:space-between;align-items:baseline;font-size:12.5px}
+  .vol .hd b{font:600 14px var(--m)}
+  .vol .hd span{color:var(--mt);font-size:11.5px}
+  .vol .bar{height:5px;border-radius:3px;background:var(--st);overflow:hidden;margin-top:8px}
+  .vol .bar i{display:block;height:100%;background:var(--wa);border-radius:3px}
+
+  .chip{font-size:11px;color:var(--ac);background:color-mix(in srgb,var(--ac) 8%,transparent);border:1px solid color-mix(in srgb,var(--ac) 30%,transparent);border-radius:6px;padding:1px 7px;font-family:var(--m);flex:none}
+
+  .toastbox{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);z-index:50;display:grid;gap:8px;justify-items:center}
+  .toast{background:var(--sf);border:1px solid var(--li2);color:var(--tx);font-size:12.5px;padding:9px 15px;border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+
+  #toggle{position:fixed;right:14px;bottom:14px;z-index:40;font:600 12px inherit;background:var(--sf);color:var(--tx);border:1px solid var(--li2);padding:7px 13px;border-radius:8px;cursor:pointer}
+  .stamp{position:fixed;left:244px;top:12px;font-size:11px;color:var(--mt);z-index:30}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><div class="mk">N</div><div><b>NAS 助手</b><div><span>full preview</span></div></div></div>
+    <nav id="nav" style="overflow:auto"></nav>
+    <div class="side-foot"><span>简约统一 · 黑白</span><span>v1.0.9</span></div>
+  </aside>
+  <main class="main">
+    <div class="stamp">全站简约风格预览 · 可点演示（不发真实请求）</div>
+    <div id="page" class="page"></div>
+  </main>
+</div>
+<button id="toggle" type="button">夜 / 白</button>
+<div id="toasts" class="toastbox"></div>
+
+<script>
+var M='ui-monospace,SFMono-Regular,Menlo,Consolas,monospace';
+var el=(t,cls,h)=>'<'+(typeof t==='string'?t:'')+(cls?' class="'+cls+'"':'')+'>'+(h||'')+'</'+(typeof t==='string'?t:'')+'>';
+function dot(c){return el('span','dot '+c)}
+function bt(label,fn,cls){return '<button class="bt '+(cls||'')+'" onclick="demo(\''+label.replace(/'/g,'')+'\')">'+label+'</button>'}
+function toast(m){var tb=document.getElementById('toasts');var t=document.createElement('div');t.className='toast';t.textContent=m;tb.appendChild(t);setTimeout(function(){t.remove()},1500);}
+function demo(m){toast('演示 · '+m)};
+var PAGES={
+ checkup:{g:'运维',n:'体检',h:function(){return ''+
+   '<div class="tbar"><h1>体检</h1><div class="sp"><button class="bt ac" onclick="demo(\'重新体检\')">重新体检</button></div></div>'+
+   '<div class="num wa">77<span class="u">/100</span></div>'+
+   '<div class="kv"><div class="t">需<span class="e">留意</span></div><div class="s">5 项注意 · 1 项异常，暂不影响使用</div></div>'+
+   '<div class="sec"><div class="secT">待处理 · 4</div>'+
+   '<div class="row"><span class="dot ba"></span><div class="r-main"><div class="t">核心服务未运行 <span class="tag">ysp-live</span></div><div class="s"><code>OOMKilled</code></div></div><div class="r-right"><span class="lvl ba">异常</span><button class="bt" onclick="demo(\'重启 ysp-live\')">重启</button></div></div>'+
+   '<div class="row"><span class="dot wa"></span><div class="r-main"><div class="t">端口监听 <span class="tag">局域网可达</span></div><div class="s">22 · 443 监听 <code>0.0.0.0</code></div></div><div class="r-right"><span class="lvl wa">注意</span></div></div>'+
+   '<div class="row"><span class="dot wa"></span><div class="r-main"><div class="t">存储卷接近预警</div><div class="s"><code>/vol1</code> 68% · 13.5/19.9 TB</div></div><div class="r-right"><button class="bt gh" onclick="demo(\'去清理 ›\')">去清理 ›</button></div></div>'+
+   '<div class="row"><span class="dot wa"></span><div class="r-main"><div class="t">SSH 开放 root</div><div class="s">需系统层修改</div></div><div class="r-right"><span class="lvl wa">注意</span></div></div></div>'}},
+ cleanup:{g:'运维',n:'清理',h:function(){return ''+
+   '<div class="tbar"><h1>清理</h1><div class="sp"><button class="bt" onclick="demo(\'重新扫描\')">扫描</button></div></div>'+
+   '<div class="num ok">3.2<span class="u"> GB</span></div>'+
+   '<div class="kv"><div class="t">可回收空间</div><div class="s">上次清理 1.1 GB · 全部只读扫描，确认后再执行</div></div>'+
+   '<div class="sec"><div class="secT">可清理项目</div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">悬空镜像</div><div class="s"><code>docker image prune -a</code></div></div><div class="r-right"><span style="font:11.5px '+M+';color:var(--mt)">1.8 GB</span></div></div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">构建缓存</div><div class="s"><code>BuildKit 缓存</code></div></div><div class="r-right"><span style="font:11.5px '+M+';color:var(--mt)">0.9 GB</span></div></div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">已停止容器</div><div class="s"><code>docker container prune</code></div></div><div class="r-right"><span style="font:11.5px '+M+';color:var(--mt)">0.5 GB</span></div></div></div>'+
+   '<button class="bt ac" style="width:100%" onclick="demo(\'清理 3.2 GB（二次确认）\')">清理 3.2 GB</button>'}},
+ apps:{g:'运维',n:'应用中心',h:function(){return ''+
+   '<div class="tbar"><h1>应用中心</h1><div class="sp"><button class="bt" onclick="demo(\'设置镜像加速\')">镜像设置</button></div></div>'+
+   '<div class="secT">已安装</div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">Navidrome <span class="tag">音乐</span></div><div class="s"><code>deployed · 4533</code></div></div><div class="r-right"><button class="bt gh" onclick="demo(\'打开 Navidrome\')">打开 ›</button></div></div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">Jellyfin <span class="tag">媒体</span></div><div class="s"><code>deployed · 8096</code></div></div><div class="r-right"><button class="bt gh" onclick="demo(\'打开 Jellyfin\')">打开 ›</button></div></div>'+
+   '<div class="sec" style="margin-top:6px"><div class="secT">未安装 · 预置</div>'+
+   '<div class="row"><span class="dot mt"></span><div class="r-main"><div class="t">Tailscale <span class="tag">仅 x86</span></div><div class="s"><code>tailscale/tailscale</code></div></div><div class="r-right"><button class="bt" onclick="demo(\'部署 Tailscale\')">部署</button></div></div>'+
+   '<div class="row"><span class="dot ba"></span><div class="r-main"><div class="t">YSP Live <span class="tag">仅 x86 · 已停止</span></div><div class="s"><code>部署失败或已停</code></div></div><div class="r-right"><button class="bt" onclick="demo(\'重试部署\')">重试</button></div></div></div>'}},
+ netdiag:{g:'运维',n:'网络诊断',h:function(){return ''+
+   '<div class="tbar"><h1>网络诊断</h1><div class="sp"><button class="bt ac" onclick="demo(\'开始测试\')">开始测试</button></div></div>'+
+   '<div class="mtx"><div class="m"><div class="v" style="color:var(--ok)">13<span style="font-size:12px">ms</span></div><div class="lb">延迟</div></div><div class="m"><div class="v">0%</div><div class="lb">丢包</div></div><div class="m"><div class="v">1.2±0.3</div><div class="lb">抖动·ms</div></div><div class="m"><div class="v">920<span style="font-size:12px">mb/s</span></div><div class="lb">下行</div></div></div>'+
+   '<div class="sec"><div class="secT">路由 · 网关可达</div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">网关 <code>192.168.1.1</code></div><div class="s">TCP 80 · 443 · 22 建连成功</div></div><div class="r-right"><span class="lvl ok">正常</span></div></div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">公网连通</div><div class="s"><code>registry-1.docker.io</code></div></div><div class="r-right"><span class="lvl ok">正常</span></div></div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">局域网设备</div><div class="s">19 台在线</div></div></div></div>'}},
+ security:{g:'运维',n:'安全防护',h:function(){return ''+
+   '<div class="tbar"><h1>安全防护</h1></div>'+
+   '<div class="kv"><div class="t">3 项检查 · <span class="e">未配置公网映射则无需处理</span></div><div class="s">非 root，仅只读检查并给建议</div></div>'+
+   '<div class="sec"><div class="secT">安全基线</div>'+
+   '<div class="row"><span class="dot wa"></span><div class="r-main"><div class="t">SSH <span class="tag">root 登录</span></div><div class="s">需在系统层关闭（root 权限）</div></div><div class="r-right"><span class="lvl wa">注意</span></div></div>'+
+   '<div class="row"><span class="dot wa"></span><div class="r-main"><div class="t">高危端口 <span class="tag">局域网可达</span></div><div class="s"><code>0.0.0.0</code> 监听 · 公网暴露取决于路由映射</div></div><div class="r-right"><span class="lvl wa">信息</span></div></div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">失败登录 阈值</div><div class="s">无异常</div></div><div class="r-right"><span class="lvl ok">正常</span></div></div></div>'}},
+ docker:{g:'更多',n:'Docker',h:function(){return ''+
+   '<div class="tbar"><h1>Docker</h1><div class="sp"><button class="bt" onclick="demo(\'重新加载\')">刷新</button></div></div>'+
+   '<div class="mtx"><div class="m"><div class="v" style="color:var(--ok)">3</div><div class="lb">运行</div></div><div class="m"><div class="v">2</div><div class="lb">停止</div></div><div class="m"><div class="v">8</div><div class="lb">镜像</div></div></div>'+
+   '<div class="sec"><div class="secT">容器 · 5</div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">Navidrome</div><div class="s"><code>deluan/navidrome · 4533</code></div></div><div class="r-right"><button class="bt ac" onclick="demo(\'打开 Web\')">打开</button><button class="bt gh" onclick="demo(\'停止\')">停止</button><button class="bt gh" onclick="demo(\'日志\')">日志</button></div></div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">Jellyfin</div><div class="s"><code>jellyfin/jellyfin · 8096</code></div></div><div class="r-right"><button class="bt ac" onclick="demo(\'打开 Web\')">打开</button><button class="bt gh" onclick="demo(\'日志\')">日志</button></div></div>'+
+   '<div class="row"><span class="dot ba"></span><div class="r-main"><div class="t">YSP Live <span class="tag">异常</span></div><div class="s"><code>wuenci514/ysp-live · OOMKilled</code></div></div><div class="r-right"><button class="bt" style="color:var(--ok);border-color:var(--ok)" onclick="demo(\'启动\')">启动</button><button class="bt gh" onclick="demo(\'日志\')">日志</button></div></div>'+
+   '<div class="row"><span class="dot mt"></span><div class="r-main"><div class="t">lx-server</div><div class="s"><code>ghcr.io/xcq0607 · 9527</code></div></div><div class="r-right"><button class="bt" style="color:var(--ok);border-color:var(--ok)" onclick="demo(\'启动\')">启动</button></div></div>'+
+   '<div class="row"><span class="dot mt"></span><div class="r-main"><div class="t">Tailscale <span class="tag">host 网络</span></div><div class="s"><code>tailscale/tailscale</code></div></div><div class="r-right"><span class="lvl mt">—</span></div></div></div>'+
+   '<div class="sec"><div class="secT">镜像 · 8</div>'+
+   '<div class="row"><span class="dot mt"></span><div class="r-main"><div class="t" style="font:12px '+M+'"><span class="tag">deluan/navidrome</span></div></div><div class="r-right"><span style="font:11px '+M+';color:var(--mt)">98 MB</span><button class="bt gh" onclick="demo(\'打开仓库\')">↗</button></div></div>'
+}}},
+ storage:{g:'更多',n:'硬盘存储',h:function(){return ''+
+   '<div class="tbar"><h1>存储</h1><div class="sp"><button class="bt" onclick="demo(\'刷新\')">刷新</button></div></div>'+
+   '<div class="vol"><div class="hd"><b>68%</b><span>已用 13.5 / 19.9 TB · 分区加权</span></div><div class="bar"><i style="width:68%"></i></div></div>'+
+   '<div class="sec"><div class="secT">磁盘 · 3</div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">系统盘 <span class="tag">SSD</span></div><div class="s" style="font:11.5px '+M+'">240 GB</div></div><div class="r-right"><span class="lvl ok">正常</span></div></div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">数据卷 <span class="tag">SSD</span></div><div class="s" style="font:11.5px '+M+'">2.0 TB</div></div><div class="r-right"><span class="lvl ok">正常</span></div></div>'+
+   '<div class="row"><span class="dot wa"></span><div class="r-main"><div class="t">媒体盘 <span class="tag">HDD · 41°C</span></div><div class="s" style="font:11.5px '+M+'">20 TB · 68%</div></div><div class="r-right"><span class="lvl wa">注意</span></div></div></div>'+
+   '<div class="sec"><div class="secT">类型占用 · 目录</div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">程序与镜像</div></div><div class="r-right"><span style="font:11.5px '+M+'">6.4 GB</span></div></div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">影音</div></div><div class="r-right"><span style="font:11.5px '+M+'">3.6 GB</span></div></div></div>'}},
+ ports:{g:'更多',n:'端口占用',h:function(){return ''+
+   '<div class="tbar"><h1>端口占用</h1></div>'+
+   '<div class="sec"><div class="secT">监听端口</div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t" style="font:12.5px '+M+'">4533</div><div class="s">Navidrome · TCP</div></div><div class="r-right"><span style="font:11px '+M+';color:var(--mt)">0.0.0.0</span></div></div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t" style="font:12.5px '+M+'">8096</div><div class="s">Jellyfin · TCP</div></div><div class="r-right"><span style="font:11px '+M+';color:var(--mt)">0.0.0.0</span></div></div>'+
+   '<div class="row"><span class="dot wa"></span><div class="r-main"><div class="t" style="font:12.5px '+M+'">22</div><div class="s">SSH · 局域网可达</div></div><div class="r-right"><span style="font:11px '+M+';color:var(--mt)">0.0.0.0</span></div></div>'+
+   '<div class="row"><span class="dot wa"></span><div class="r-main"><div class="t" style="font:12.5px '+M+'">443</div><div class="s">HTTPS · 局域网可达</div></div><div class="r-right"><span style="font:11px '+M+';color:var(--mt)">0.0.0.0</span></div></div></div>'}},
+ access:{g:'更多',n:'访问日志',h:function(){return ''+
+   '<div class="tbar"><h1>访问日志</h1><div class="sp"><button class="bt" onclick="demo(\'刷新\')">刷新</button></div></div>'+
+   '<div class="mtx"><div class="m"><div class="v">1.2k</div><div class="lb">今日请求</div></div><div class="m"><div class="v">8</div><div class="lb">访问者</div></div></div>'+
+   '<div class="sec"><div class="secT">最近访问</div>'+
+   '<div class="row"><span class="dot mt"></span><div class="r-main"><div class="t" style="font:12px '+M+'">192.168.1.24</div><div class="s">监控仪表盘 · GET</div></div><div class="r-right"><span style="font:11px '+M+';color:var(--mt)">14:32</span></div></div>'+
+   '<div class="row"><span class="dot mt"></span><div class="r-main"><div class="t" style="font:12px '+M+'">192.168.1.7</div><div class="s">应用中心 · POST</div></div><div class="r-right"><span style="font:11px '+M+';color:var(--mt)">14:18</span></div></div>'+
+   '<div class="row"><span class="dot mt"></span><div class="r-main"><div class="t" style="font:12px '+M+'">10.0.0.3</div><div class="s">Docker · GET</div></div><div class="r-right"><span style="font:11px '+M+';color:var(--mt)">13:57</span></div></div>'+
+   '<div class="row"><span class="dot ba"></span><div class="r-main"><div class="t" style="font:12px '+M+'">203.0.113.9</div><div class="s">错误密码 · POST</div></div><div class="r-right"><span style="font:11px '+M+';color:var(--mt)">13:40</span></div></div></div>'}},
+ monitor:{g:'系统',n:'监控仪表盘',h:function(){return ''+
+   '<div class="tbar"><h1>监控</h1></div>'+
+   '<div class="mtx"><div class="m"><div class="v" style="color:var(--ok)">12<span style="font-size:12px">%</span></div><div class="lb">CPU</div></div><div class="m"><div class="v">38<span style="font-size:12px">%</span></div><div class="lb">内存</div></div><div class="m"><div class="v">0.4<span style="font-size:12px">ms</span></div><div class="lb">负载 1min</div></div></div>'+
+   '<div class="sec"><div class="secT">网络</div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">下行</div></div><div class="r-right"><span style="font:11.5px '+M+'">2.1 MB/s</span></div></div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">上行</div></div><div class="r-right"><span style="font:11.5px '+M+'">0.4 MB/s</span></div></div>'+
+   '<div class="row"><span class="dot wa"></span><div class="r-main"><div class="t">温度 <span class="tag">媒体盘</span></div></div><div class="r-right"><span style="font:11.5px '+M+'">41°C</span></div></div>'+
+   '<div class="row"><span class="dot ok"></span><div class="r-main"><div class="t">运行时间</div></div><div class="r-right"><span style="font:11.5px '+M+'">26 天</span></div></div></div>'}},
+ tools:{g:'系统',n:'小工具',h:function(){return ''+
+   '<div class="tbar"><h1>小工具</h1></div>'+
+   '<div class="sec" style="grid-template-columns:1fr 1fr;gap:9px">'+
+   '<button class="bt" style="text-align:left" onclick="demo(\'编码 / Base64·URL\')">编码</button>'+
+   '<button class="bt" style="text-align:left" onclick="demo(\'哈希 / MD5·SHA\')">哈希</button>'+
+   '<button class="bt" style="text-align:left" onclick="demo(\'JSON 格式化\')">JSON</button>'+
+   '<button class="bt" style="text-align:left" onclick="demo(\'Cron 助手\')">Cron</button>'+
+   '<button class="bt" style="text-align:left" onclick="demo(\'端口生成器\')">端口</button>'+
+   '<button class="bt" style="text-align:left" onclick="demo(\'随机密码（手动点）\')">密码</button></div>'}},
+ settings:{g:'系统',n:'设置',h:function(){return ''+
+   '<div class="tbar"><h1>设置</h1></div>'+
+   '<div class="sec"><div class="row"><span class="dot mt"></span><div class="r-main"><div class="t">自定义镜像加速</div><div class="s">留空用内置源 · 形如 <code>docker.1panel.live</code></div></div><div class="r-right"><span class="chip">当前为空</span></div></div>'+
+   '<div class="row"><span class="dot mt"></span><div class="r-main"><div class="t">访问密码 <span class="tag">未设置</span></div><div class="s">设密码后才保护登录</div></div><div class="r-right"><button class="bt" onclick="demo(\'设置密码\')">设置</button></div></div>'+
+   '<div class="row"><span class="dot mt"></span><div class="r-main"><div class="t">主题</div><div class="s">深色 · 浅色 · 跟随系统</div></div><div class="r-right"><button class="bt" onclick="demo(\'切换主题\')">切换</button></div></div>'+
+   '<div class="row"><span class="dot mt"></span><div class="r-main"><div class="t">紧凑模式</div></div><div class="r-right"><button class="bt gh" onclick="demo(\'切换\')">关</button></div></div></div>'}},
+ about:{g:'系统',n:'关于',h:function(){return ''+
+   '<div class="tbar"><h1>关于</h1></div>'+
+   '<div class="kv"><div class="t">NAS 助手 · <code style="font:12px '+M+'">v1.0.9</code></div><div class="s">飞牛 fnOS 本地运维工具箱 · 零依赖、无构建 · run-as package · 非 root</div></div>'+
+   '<div class="sec"><div class="row"><span class="dot mt"></span><div class="r-main"><div class="t">版本检查</div></div><div class="r-right"><button class="bt" onclick="demo(\'检查更新 (跳 Releases)\')">检测</button></div></div>'+
+   '<div class="row"><span class="dot mt"></span><div class="r-main"><div class="t">安全边界</div><div class="s">全部只读 · 路径沙箱 · 访问密码可设</div></div></div></div>'}},
+};
+var GROUP=['运维','更多','系统'];
+function renderNav(active){
+  var nav=document.getElementById('nav');var html='';
+  GROUP.forEach(function(g){html+='<div class="grp">'+g+'</div>';Object.keys(PAGES).forEach(function(k){if(PAGES[k].g===g){html+='<div class="ni'+(k===active?' on':'')+'" data-k="'+k+'" onclick="go(\''+k+'\')"><span class="dot"></span>'+PAGES[k].n+'</div>';}});});
+  nav.innerHTML=html;
+}
+function go(k){renderNav(k);document.getElementById('page').innerHTML=PAGES[k].h();var m=document.querySelector('.main');m.scrollTop=0;}
+function load(){var q=new URLSearchParams(location.search),t=q.get('theme')||localStorage.getItem('prev-theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');document.documentElement.dataset.theme=t;go('checkup');}
+document.getElementById('toggle').addEventListener('click',function(){document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';localStorage.setItem('prev-theme',document.documentElement.dataset.theme);});
+load();
+</script>
+</body>
+</html>

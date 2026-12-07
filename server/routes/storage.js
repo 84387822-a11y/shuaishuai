@@ -8,7 +8,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { run, findBin, ttlCacheMs } = require('../lib/util');
+const { run, findBin, ttlCacheMs, resolveUserPath, allowedRoots, badRequest } = require('../lib/util');
 
 const SKIP_PREFIX = ['loop', 'ram', 'dm-', 'md', 'sr', 'zram', 'nbd'];
 
@@ -141,6 +141,125 @@ async function overview(ctx) {
   return storageOverviewCache.memo('overview', () => loadOverview(), { refresh });
 }
 
+/* ---------------- 目录类型占用统计（按扩展名分类） ---------------- */
+
+const TYPE_MAP = [
+  { key: 'video', label: '影音', exts: ['mp4', 'mkv', 'avi', 'mov', 'wmv', 'flv', 'ts', 'm2ts', 'rmvb', 'webm', 'mpg', 'mpeg'] },
+  { key: 'image', label: '图片', exts: ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'heic', 'tif', 'tiff', 'svg'] },
+  { key: 'audio', label: '音乐', exts: ['mp3', 'flac', 'wav', 'aac', 'm4a', 'ogg', 'ape', 'wma', 'dsf'] },
+  { key: 'doc', label: '文档', exts: ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'md', 'csv'] },
+  { key: 'ebook', label: '电子书', exts: ['epub', 'mobi', 'azw3', 'djvu'] },
+  { key: 'archive', label: '压缩包', exts: ['zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz', 'zst'] },
+  { key: 'program', label: '程序与镜像', exts: ['iso', 'img', 'exe', 'msi', 'apk', 'dmg', 'deb', 'rpm', 'appimage', 'bin'] },
+];
+const EXT_TO_TYPE = new Map();
+for (const t of TYPE_MAP) for (const e of t.exts) EXT_TO_TYPE.set(e, t.key);
+function occType(name) {
+  const ext = path.extname(name).slice(1).toLowerCase();
+  return EXT_TO_TYPE.get(ext) || 'other';
+}
+
+/** 可只读统计的根：授权目录 + 存储卷挂载点（只读统计，不写入、不删除）。 */
+async function readableRoots() {
+  const roots = new Set(allowedRoots());
+  if (process.platform === 'linux') {
+    try {
+      const r = await run('df', ['-P'], { timeout: 8000 });
+      for (const line of String(r.stdout || '').split('\n').slice(1)) {
+        const parts = line.trim().split(/\s+/);
+        const mount = parts[parts.length - 1];
+        if (mount && /^\/(vol\d+|home|mnt|media)(\/|$)/.test(mount)) roots.add(mount);
+      }
+    } catch { /* df 不可用则只用授权目录 */ }
+  }
+  return [...roots].filter((p) => {
+    try { return fs.statSync(p).isDirectory(); } catch { return false; }
+  });
+}
+
+/**
+ * 只读统计的路径校验：授权目录 或 存储卷内均可（realpath + 根目录前缀，防符号链接逃逸）。
+ * 其它位置仍按授权范围拒绝，保留原 403/404 提示。
+ */
+async function resolveReadableDir(raw) {
+  try {
+    return resolveUserPath(raw, { mustExist: true });
+  } catch (authErr) {
+    const target = path.resolve(String(raw));
+    let real;
+    try {
+      real = fs.realpathSync(target);
+    } catch (e) {
+      if (e && e.code === 'ENOENT') throw badRequest('目录不存在：' + target);
+      throw authErr;
+    }
+    let st;
+    try { st = fs.statSync(real); } catch { throw authErr; }
+    if (!st.isDirectory()) throw badRequest('该路径不是目录');
+    const roots = await readableRoots();
+    const ok = roots.some((root) => real === root || real.startsWith(root + path.sep));
+    if (!ok) throw authErr;
+    return real;
+  }
+}
+
+/** 只读统计目录的文件类型占用：授权目录或存储卷内均可（存储卷免手动授权）。 */
+async function occupancy(ctx) {
+  const raw = ctx && ctx.query ? ctx.query.get('path') : null;
+  if (!raw) throw badRequest('请填写要统计的目录路径');
+  const target = await resolveReadableDir(raw);
+
+  const MAX_FILES = 60000;
+  const MAX_MS = 15000;
+  const MAX_DEPTH = 6;
+  const started = Date.now();
+
+  const stats = new Map();
+  for (const t of TYPE_MAP) stats.set(t.key, { key: t.key, label: t.label, size: 0, count: 0 });
+  stats.set('other', { key: 'other', label: '其它', size: 0, count: 0 });
+
+  const stack = [{ dir: target, depth: 0 }];
+  let files = 0;
+  let totalSize = 0;
+  let truncated = false;
+
+  while (stack.length) {
+    if (files >= MAX_FILES || Date.now() - started > MAX_MS) { truncated = true; break; }
+    const { dir, depth } = stack.pop();
+    let dirents;
+    try { dirents = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const d of dirents) {
+      if (files >= MAX_FILES || Date.now() - started > MAX_MS) { truncated = true; break; }
+      const full = path.join(dir, d.name);
+      if (d.isDirectory()) {
+        if (depth < MAX_DEPTH && !d.name.startsWith('.')) stack.push({ dir: full, depth: depth + 1 });
+        continue;
+      }
+      if (!d.isFile()) continue;
+      let st;
+      try { st = fs.statSync(full); } catch { continue; }
+      files += 1;
+      totalSize += st.size;
+      const key = occType(d.name);
+      const bucket = stats.get(key) || stats.get('other');
+      bucket.size += st.size;
+      bucket.count += 1;
+    }
+  }
+
+  const categories = [...stats.values()].filter((c) => c.count > 0).sort((a, b) => b.size - a.size);
+
+  return {
+    path: target,
+    files,
+    totalSize,
+    truncated,
+    elapsedMs: Date.now() - started,
+    categories,
+  };
+}
+
 module.exports = [
   ['GET', '/api/storage/overview', overview],
+  ['GET', '/api/storage/occupancy', occupancy],
 ];

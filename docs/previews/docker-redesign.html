@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docker · 重设计（效果预览）</title>
+<style>
+  :root{
+    --bg:#070a12; --bg-soft:#0a101c; --panel:rgba(15,22,36,.86); --panel-solid:#0e1626;
+    --border:rgba(148,173,214,.14); --border-strong:rgba(148,173,214,.26);
+    --text:#e7eefb; --muted:#7787a3; --accent:#4dabf7; --accent-soft:rgba(77,171,247,.14);
+    --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444;
+    --ok-soft:rgba(34,197,94,.10); --warn-soft:rgba(245,158,11,.12); --bad-soft:rgba(239,68,68,.13);
+    --mono:ui-monospace,"SFMono-Regular",Consolas,monospace;
+  }
+  html[data-theme="light"]{
+    --bg:#f7f8fa; --bg-soft:#f2f4f7; --panel:#ffffff; --panel-solid:#ffffff;
+    --border:#e6e8ee; --border-strong:#d9dde6;
+    --text:#111827; --muted:#8a93a5; --accent:#2563eb; --accent-soft:#eff4ff;
+    --ok:#16a34a; --warn:#d97706; --danger:#dc2626;
+    --ok-soft:rgba(22,163,74,.07); --warn-soft:rgba(217,119,6,.08); --bad-soft:rgba(220,38,38,.07);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,"Microsoft YaHei","PingFang SC",sans-serif;padding:26px}
+  .wrap{max-width:900px;margin:0 auto;display:grid;gap:14px}
+
+  .head{display:flex;align-items:center;gap:9px}
+  .head h1{font-size:18px}
+  .head .r{margin-left:auto}
+  .btn{background:linear-gradient(135deg,#4dabf7,#6f8cf7);color:#04101f;border:0;padding:7px 14px;border-radius:9px;font-weight:700;cursor:pointer;font-size:12.5px}
+
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .stat{background:var(--panel);border:1px solid var(--border);border-radius:13px;padding:12px 15px}
+  .stat .lb{color:var(--muted);font-size:11px}
+  .stat .v{font-size:21px;font-weight:800;margin-top:2px}
+  .stat .v.ok{color:var(--ok)} .stat .v.dim{color:var(--muted)}
+  .stat .s{color:var(--muted);font-size:11px}
+
+  .section{display:grid;gap:9px}
+  .sec-title{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;padding:2px 4px}
+  .sec-title .cnt{color:var(--muted);font-size:12px;font-weight:400}
+  .sec-title .r{margin-left:auto;color:var(--muted);font-size:11.5px;font-weight:400}
+
+  /* 容器卡片 */
+  .ccard{display:flex;align-items:center;gap:13px;background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:12px 15px}
+  .ccard.bad{border-color:var(--danger);background:var(--bad-soft)}
+  .ic{width:42px;height:42px;border-radius:11px;background:var(--accent-soft);display:flex;align-items:center;justify-content:center;font-size:21px;flex:none}
+  .main{flex:1;min-width:0}
+  .main .t{display:flex;align-items:center;gap:8px}
+  .main .t strong{font-size:14px}
+  .dot{width:8px;height:8px;border-radius:50%;flex:none}
+  .dot.ok{background:var(--ok);box-shadow:0 0 0 3px var(--ok-soft)}
+  .dot.dim{background:var(--border-strong)}
+  .dot.bad{background:var(--danger);box-shadow:0 0 0 3px var(--bad-soft)}
+  .main .img{color:var(--muted);font-size:12px;font-family:var(--mono);margin-top:2px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .chip{font-size:11px;color:var(--accent);background:var(--accent-soft);border:1px solid var(--accent);border-radius:6px;padding:1px 8px;font-family:var(--mono)}
+  .chip.ng{font-family:inherit}
+  .state{margin-left:auto;text-align:right;flex:none}
+  .ops{display:flex;gap:6px;margin-top:7px;justify-content:flex-end}
+  .op{font-size:12px;padding:5px 12px;border-radius:8px;cursor:pointer;border:1px solid var(--border-strong);color:var(--text);background:var(--bg-soft);font-weight:600;white-space:nowrap}
+  .op.on{background:var(--danger);border-color:var(--danger);color:#fff}
+  .op.start{background:var(--ok);border-color:var(--ok);color:#040d06}
+  .st{font-size:11px;padding:2px 9px;border-radius:99px;font-weight:600}
+  .st.ok{color:var(--ok);background:var(--ok-soft)}
+  .st.dim{color:var(--muted);background:var(--bg-soft);border:1px solid var(--border-strong)}
+  .st.bad{color:var(--danger);background:var(--bad-soft)}
+
+  /* 镜像简洁列表 */
+  .imgs{display:grid;gap:6px}
+  .imgrow{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:8px 13px;font-size:12.5px}
+  .imgrow .ref{font-family:var(--mono);color:var(--text);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .imgrow .sz{color:var(--muted);font-family:var(--mono);font-size:11.5px}
+  .imgrow .idc{color:var(--muted);font-family:var(--mono);font-size:11px}
+
+  .preview-stamp{position:fixed;right:12px;top:12px;font-size:11px;color:var(--muted);border:1px dashed var(--border-strong);padding:3px 8px;border-radius:8px;background:var(--bg);z-index:6}
+  #toggle{position:fixed;right:12px;top:42px;z-index:6;font-size:12px;background:var(--bg-soft);color:var(--text);border:1px solid var(--border-strong);padding:5px 11px;border-radius:9px;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="preview-stamp">效果预览 · Docker 重设计</div>
+<button id="toggle" type="button">🌙 夜晚</button>
+
+<div class="wrap">
+  <div class="head"><h1>🐳 Docker 治理</h1><div class="r"><button class="btn" type="button">刷新</button></div></div>
+
+  <div class="stats">
+    <div class="stat"><div class="lb">运行中</div><div class="v ok">3</div><div class="s">容器</div></div>
+    <div class="stat"><div class="lb">已停止</div><div class="v dim">2</div><div class="s">容器</div></div>
+    <div class="stat"><div class="lb">镜像</div><div class="v">8</div><div class="s">个</div></div>
+    <div class="stat"><div class="lb">磁盘占用</div><div class="v" style="font-size:17px">2.4 GB</div><div class="s">docker system df</div></div>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">容器 <span class="cnt">共 5 个</span><span class="r">运行 3 · 停止 2</span></div>
+
+    <div class="ccard">
+      <div class="ic">🎵</div>
+      <div class="main">
+        <div class="t"><strong>Navidrome</strong><span class="dot ok"></span></div>
+        <div class="img">deluan/navidrome:latest</div>
+        <div class="chips"><span class="chip">4533 ↔ 4533</span><span class="chip ng">📦 music</span></div>
+      </div>
+      <div class="state"><span class="st ok">运行中</span><div class="ops"><button class="op on" type="button">停止</button><button class="op" type="button">重启</button><button class="op" type="button">日志</button></div></div>
+    </div>
+
+    <div class="ccard">
+      <div class="ic" style="background:#a78bfa22">🎬</div>
+      <div class="main">
+        <div class="t"><strong>Jellyfin</strong><span class="dot ok"></span></div>
+        <div class="img">jellyfin/jellyfin:latest</div>
+        <div class="chips"><span class="chip">8096 ↔ 8096</span></div>
+      </div>
+      <div class="state"><span class="st ok">运行中</span><div class="ops"><button class="op on" type="button">停止</button><button class="op" type="button">重启</button><button class="op" type="button">日志</button></div></div>
+    </div>
+
+    <div class="ccard">
+      <div class="ic" style="background:#22c55e22">🔗</div>
+      <div class="main">
+        <div class="t"><strong>Tailscale</strong><span class="dot ok"></span></div>
+        <div class="img">tailscale/tailscale:latest</div>
+        <div class="chips"><span class="chip ng">🌐 Host 网络</span></div>
+      </div>
+      <div class="state"><span class="st ok">运行中</span><div class="ops"><button class="op on" type="button">停止</button><button class="op" type="button">重启</button><button class="op" type="button">日志</button></div></div>
+    </div>
+
+    <div class="ccard">
+      <div class="ic" style="background:transparent">📺</div>
+      <div class="main">
+        <div class="t"><strong>YSP Live</strong><span class="dot bad"></span></div>
+        <div class="img">wuenci514/ysp-live:latest</div>
+        <div class="chips"><span class="chip">8767 ↔ 8767</span></div>
+      </div>
+      <div class="state"><span class="st bad">已退出 · OOMKilled</span><div class="ops"><button class="op start" type="button">启动</button><button class="op" type="button">重启</button><button class="op" type="button">日志</button></div></div>
+    </div>
+
+    <div class="ccard">
+      <div class="ic" style="background:transparent">🎶</div>
+      <div class="main">
+        <div class="t"><strong>lx-server</strong><span class="dot dim"></span></div>
+        <div class="img">ghcr.io/xcq0607/lxserver:latest</div>
+        <div class="chips"><span class="chip">9527 ↔ 9527</span></div>
+      </div>
+      <div class="state"><span class="st dim">已停止</span><div class="ops"><button class="op start" type="button">启动</button><button class="op" type="button">重启</button><button class="op" type="button">日志</button></div></div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="sec-title">镜像 <span class="cnt">8 个</span></div>
+    <div class="imgs">
+      <div class="imgrow"><span class="ref">deluan/navidrome:latest</span><span class="idc">4a2c9f</span><span class="sz">98 MB</span></div>
+      <div class="imgrow"><span class="ref">jellyfin/jellyfin:latest</span><span class="idc">9de7a1</span><span class="sz">712 MB</span></div>
+      <div class="imgrow"><span class="ref">tailscale/tailscale:latest</span><span class="idc">b3f812</span><span class="sz">56 MB</span></div>
+      <div class="imgrow"><span class="ref">wuenci514/ysp-live:latest</span><span class="idc">07c2e0</span><span class="sz">184 MB</span></div>
+      <div class="imgrow"><span class="ref">ghcr.io/xcq0607/lxserver:latest</span><span class="idc">c6e42b</span><span class="sz">1.1 GB</span></div>
+      <div class="imgrow" style="justify-content:center;color:var(--muted);font-size:11.5px">…另有 3 个</div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var q = new URLSearchParams(location.search);
+  var t = q.get('theme') || localStorage.getItem('prev-theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  document.documentElement.dataset.theme = t;
+  var b = document.getElementById('toggle');
+  function sync(){ b.dataset.cur = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'; b.textContent = b.dataset.cur === 'light' ? '🌞 白天' : '🌙 夜晚'; }
+  b.addEventListener('click', function(){ document.documentElement.dataset.theme = b.dataset.cur === 'light' ? 'dark' : 'light'; localStorage.setItem('prev-theme', document.documentElement.dataset.theme); sync(); });
+  sync();
+})();
+</script>
+</body>
+</html>

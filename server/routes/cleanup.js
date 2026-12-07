@@ -29,12 +29,20 @@ async function dirSizeKb(dir) {
 
 /* ---------------- Docker ---------------- */
 
+/** 解析 "78.8MB" / "1.1GB" 这类尺寸字符串为字节数。 */
+function parseSize(s) {
+  const m = /([\d.]+)\s*([KMGTP]?B)/i.exec(String(s || ''));
+  if (!m) return 0;
+  const unit = { B: 1, KB: 1024, MB: 1048576, GB: 1073741824, TB: 1099511627776, PB: 1125899906842624 }[m[2].toUpperCase()] || 1;
+  return Math.round(Number(m[1]) * unit);
+}
+
 async function dockerTargets() {
   const items = [];
   const bin = findBin('docker');
   if (!bin) return items;
 
-  // 镜像 / 构建缓存 / 已停止容器：读 docker system df 的可回收量
+  // 构建缓存 / 已停止容器：读 docker system df 的可回收量
   const df = await run(bin, ['system', 'df', '--format', '{{.Type}}\t{{.Reclaimable}}'], { timeout: 15000 });
   if (df.code === 0) {
     for (const line of String(df.stdout || '').split('\n')) {
@@ -45,52 +53,46 @@ async function dockerTargets() {
       const unit = { B: 1, KB: 1024, MB: 1048576, GB: 1073741824 }[m[2].toUpperCase()] || 1;
       const bytes = Math.round(Number(m[1]) * unit);
       if (bytes < 10 * 1024 * 1024) continue; // 小于 10MB 不值得清理
-      if (/Images/i.test(type)) items.push({ id: 'docker-images', title: '未使用镜像', size: bytes, hint: 'docker image prune -a -f（含未使用的有标签镜像）', category: '容器与镜像', safe: false, count: 1 });
       if (/Build Cache/i.test(type)) items.push({ id: 'docker-buildcache', title: 'Docker 构建缓存', size: bytes, hint: 'docker builder prune -f', category: '容器与镜像', safe: true, count: 1 });
       if (/Containers/i.test(type)) items.push({ id: 'docker-containers', title: '已停止容器', size: bytes, hint: 'docker container prune -f', category: '容器与镜像', safe: false, count: 1 });
     }
   }
 
-  // 悬空网络：没有任何容器引用、且非内置网络
-  const net = await run(bin, ['network', 'ls', '--format', '{{.Name}}'], { timeout: 10000 });
-  if (net.code === 0) {
-    const names = String(net.stdout || '').split('\n').map((s) => s.trim())
-      .filter(Boolean).filter((n) => !['bridge', 'host', 'none'].includes(n));
-    let empty = 0;
-    for (const name of names.slice(0, 20)) {
-      const insp = await run(bin, ['network', 'inspect', name, '--format', '{{json .Containers}}'], { timeout: 6000 });
-      const s = String(insp.stdout || '').trim();
-      if (s === '' || s === '{}' || s === '[]' || s === 'null') empty += 1;
+  // 未使用镜像：只统计「没有被任何容器（含已停止容器）引用」的镜像。
+  // 不能直接信 docker system df 的 Reclaimable——它会把被停止容器引用的镜像也算进去，
+  // 而 docker image prune -a 不会删这些，导致「清理完还显示、永远清不掉」。
+  const imgs = await run(bin, ['images', '--format', '{{.ID}}\t{{.Repository}}:{{.Tag}}\t{{.Size}}'], { timeout: 15000 });
+  if (imgs.code === 0) {
+    const usedRaw = await run(bin, ['ps', '-a', '--format', '{{.Image}}'], { timeout: 10000 });
+    const used = new Set(String(usedRaw.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean));
+    let imgBytes = 0;
+    let imgCount = 0;
+    for (const line of String(imgs.stdout || '').split('\n').filter(Boolean)) {
+      const [id, ref, siz] = line.split('\t');
+      if (!id) continue;
+      const bare = String(ref || '').replace(/^docker\.io\//, '').replace(/^library\//, '');
+      let isUsed = used.has(ref) || used.has(id) || (bare && used.has(bare));
+      if (!isUsed) {
+        for (const u of used) {
+          if (!u) continue;
+          const ub = u.replace(/^docker\.io\//, '').replace(/^library\//, '');
+          if (id === u || id.startsWith(u) || (bare && bare === ub)) { isUsed = true; break; }
+        }
+      }
+      if (isUsed) continue;
+      imgBytes += parseSize(siz);
+      imgCount += 1;
     }
-    if (empty > 0) items.push({ id: 'docker-network', title: '悬空网络', size: 0, count: empty, hint: 'docker network prune -f（仅清除无容器使用的网络）', category: '容器与镜像', safe: false });
+    if (imgBytes >= 10 * 1024 * 1024) {
+      items.push({ id: 'docker-images', title: '未使用镜像', size: imgBytes, count: imgCount, hint: 'docker image prune -a -f（仅删无容器引用的镜像）', category: '容器与镜像', safe: false });
+    }
   }
 
-  // 悬空数据卷：只统计数量（prune 本身只删无引用卷）
-  const vol = await run(bin, ['volume', 'ls', '--format', '{{.Name}}'], { timeout: 10000 });
-  if (vol.code === 0) {
-    const names = String(vol.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean);
-    if (names.length > 0) items.push({ id: 'docker-volumes', title: '悬空数据卷', size: 0, count: names.length, hint: 'docker volume prune -f（请谨慎确认无引用再清）', category: '容器与镜像', safe: false });
-  }
+  // 悬空网络 / 悬空数据卷不占空间、且风险高（数据卷可能含数据），
+  // 清掉也不省空间，按「不留鸡肋」原则不再列入可清理列表。
 
-  // 容器日志大小：inspect 每个容器的 LogPath 累加
-  const ps = await run(bin, ['ps', '-aq'], { timeout: 10000 });
-  if (ps.code === 0) {
-    const ids = String(ps.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean);
-    let logTotal = 0;
-    let logCount = 0;
-    for (const id of ids.slice(0, 40)) {
-      try {
-        const insp = await run(bin, ['inspect', '--format', '{{.Name}} {{.LogPath}}', id], { timeout: 8000 });
-        const m = /^\/(.+?)\s+(\S+)$/.exec(String(insp.stdout || '').trim());
-        if (!m) continue;
-        const st = fs.statSync(m[2]);
-        if (st.isFile() && st.size > 0) { logTotal += st.size; logCount += 1; }
-      } catch { /* 无日志文件的容器跳过 */ }
-    }
-    if (logTotal >= 10 * 1024 * 1024) {
-      items.push({ id: 'docker-container-logs', title: '容器日志（截断）', size: logTotal, count: logCount, hint: '截断容器日志到 0（保留容器运行，清空历史）', category: '容器与镜像', safe: false });
-    }
-  }
+  // 容器日志截断需要直接写 /var/lib/docker/containers/**，非 root 无法执行，
+  // 按「做不到的功能直接删」原则移除（与 journald、/var/log、/tmp 清理同理）。
 
   return items;
 }
@@ -113,6 +115,8 @@ async function measureTarget(id) {
     const t = demoTargets().find((x) => x.id === id);
     return t ? (t.size || 0) : 0;
   }
+  // 口径必须与 dockerTargets 一致（都在用 dangling 判定）：
+  // 否则 before 能扫到、after 用旧口径扫，前后对不上，清理量算成 0。
   const list = await dockerTargets();
   const hit = list.find((t) => t.id === id);
   return hit ? (hit.size || 0) : 0;
@@ -126,9 +130,6 @@ function demoTargets() {
     mk('docker-images', '未使用镜像', 200 * 1048576, '容器与镜像', false, 1, 'docker image prune -a -f'),
     mk('docker-buildcache', 'Docker 构建缓存', 128 * 1048576, '容器与镜像', true, 1, 'docker builder prune -f'),
     mk('docker-containers', '已停止容器', 15 * 1048576, '容器与镜像', false, 2, 'docker container prune -f'),
-    mk('docker-container-logs', '容器日志（截断）', 1240 * 1048576, '容器与镜像', false, 5, '截断容器日志到 0'),
-    mk('docker-network', '悬空网络', 0, '容器与镜像', false, 3, 'docker network prune -f'),
-    mk('docker-volumes', '悬空数据卷', 0, '容器与镜像', false, 2, 'docker volume prune -f'),
   ];
 }
 
@@ -164,27 +165,8 @@ async function scan() {
 /** 校验可执行的清理项，避免任意命令注入。 */
 const ALLOWED = new Set([
   'docker-images', 'docker-buildcache', 'docker-containers',
-  'docker-network', 'docker-volumes', 'docker-container-logs',
+  'docker-network', 'docker-volumes',
 ]);
-
-/** 截断所有容器的日志文件（保留容器运行，清空历史）。 */
-async function truncateAllContainerLogs(docker) {
-  const ps = await run(docker, ['ps', '-aq'], { timeout: 10000 });
-  const ids = String(ps.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean);
-  let okN = 0, failN = 0;
-  const truncate = findBin('truncate');
-  if (!truncate) return { ok: 0, fail: 1, detail: '未找到 truncate 命令' };
-  for (const id of ids.slice(0, 40)) {
-    try {
-      const insp = await run(docker, ['inspect', '--format', '{{.LogPath}}', id], { timeout: 8000 });
-      const logPath = String(insp.stdout || '').trim();
-      if (!logPath) continue;
-      const r = await run(truncate, ['-s', '0', logPath], { timeout: 10000 });
-      if (r.code === 0) okN += 1; else failN += 1;
-    } catch { failN += 1; }
-  }
-  return { ok: okN, fail: failN, detail: `截断 ${okN} 个容器日志${failN ? `，${failN} 个失败` : ''}` };
-}
 
 /** 读取「上次清理」记录（没有则 null）。 */
 function lastCleanup() {
@@ -228,9 +210,6 @@ async function execute(ctx) {
     } else if (id === 'docker-volumes' && docker) {
       const r = await run(docker, ['volume', 'prune', '-f'], { timeout: 120000 });
       ok = r.code === 0; detail = String(r.stdout || r.stderr || '');
-    } else if (id === 'docker-container-logs' && docker) {
-      const res = await truncateAllContainerLogs(docker);
-      ok = res.fail === 0; detail = res.detail;
     } else {
       out.push({ id, ok: false, freed: 0, detail: '环境不支持（缺少 docker 或非 Linux）' });
       continue;

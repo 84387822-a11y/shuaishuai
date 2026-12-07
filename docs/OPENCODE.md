@@ -10,7 +10,7 @@
 - 名称：**NAS助手**（`shuaishuai-nas`），面向飞牛 fnOS 的本地 Web 工具箱。
 - 技术栈：后端 Node.js 内置模块（**零第三方依赖**）；前端原生 ES Module（无框架、无构建）。
 - 仓库：`https://github.com/84387822-a11y/shuaishuai-nas`（公开，默认分支 `main`）。
-- 当前版本：**1.0.9**；本地目录：`C:\Users\lenovo\Desktop\shuaishuai-nas-main\shuaishuai-nas-main`。
+- 当前版本：**1.1.0**；本地目录：`C:\Users\lenovo\Desktop\shuaishuai-nas-main\shuaishuai-nas-main`。
 
 ## 2. 先读懂结构
 

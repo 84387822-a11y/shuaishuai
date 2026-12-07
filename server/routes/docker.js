@@ -78,8 +78,32 @@ async function logs(ctx) {
   return { name, lines, text: text.slice(-20000) };
 }
 
+/** 一键修复可自动项：重启「反复重启 / 不健康」的容器（按状态精确筛选，不动正常容器）。 */
+async function repair() {
+  const bin = dockerBin();
+  const ps = await run(bin, ['ps', '-a', '--format', '{{.Names}}\t{{.Status}}'], { timeout: 12000 });
+  if (ps.code !== 0) throw new HttpError(500, '读取容器失败：' + String(ps.stderr || '').slice(0, 160));
+  const unhealthy = String(ps.stdout || '')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => {
+      const [name, status] = l.split('\t');
+      return { name, status: status || '' };
+    })
+    .filter((x) => x.name && NAME_RE.test(x.name) && !x.name.startsWith('-') && /Restarting|unhealthy/i.test(x.status));
+  if (!unhealthy.length) return { started: 0, containers: [], message: '没有反复重启或不健康的容器，无需修复' };
+  const results = [];
+  for (const c of unhealthy) {
+    const r = await run(bin, ['restart', c.name], { timeout: 60000 });
+    results.push({ name: c.name, ok: r.code === 0, detail: String(r.stderr || '').trim().slice(0, 200) });
+  }
+  const started = results.filter((x) => x.ok).length;
+  return { started, containers: unhealthy.map((c) => c.name), results, message: `已重启 ${started}/${unhealthy.length} 个异常容器` };
+}
+
 module.exports = [
   ['GET', '/api/docker/overview', overview],
   ['POST', '/api/docker/action', action],
   ['GET', '/api/docker/logs', logs],
+  ['POST', '/api/docker/repair', repair],
 ];

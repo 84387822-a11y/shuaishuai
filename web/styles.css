@@ -778,6 +778,14 @@ body.modal-open { overflow: hidden; }
 
 .pulse-toolbar { display: flex; justify-content: flex-end; margin-bottom: 12px; }
 
+/* 天气 + 工具栏合并成一行，避免顶部大块空白 */
+.pulse-top-row {
+  display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 10px 16px; margin-bottom: 12px;
+}
+.pulse-top-row .pulse-toolbar,
+.pulse-top-row .pulse-weather-bar { margin-bottom: 0; }
+
 .pulse-weather-bar {
   display: flex;
   align-items: center;

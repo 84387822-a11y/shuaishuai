@@ -23,6 +23,8 @@ const THANKS_LIST = [
   '网上飘',
   'lxl',
   '渐行渐远',
+  'fnOS -N100',
+  '小韭',
 ];
 
 function greeting() {
@@ -65,7 +67,7 @@ export async function render(root) {
     el('section', { class: 'card' },
       el('div', { class: 'card-head' },
         el('h3', { text: 'NAS助手' }),
-        el('p', { class: 'card-desc', text: '飞牛 fnOS 上的一套本地运维工具箱：一键体检、系统清理、网络诊断（含带宽测速）、安全防护、服务进程、Docker 治理、硬盘存储、文件管理、应用中心、监控仪表盘与常用小工具。' })),
+        el('p', { class: 'card-desc', text: '飞牛 fnOS 上的一套本地运维工具箱：一键体检、系统清理、网络诊断（含带宽测速）、安全防护、Docker 治理、硬盘存储、应用中心、监控仪表盘与常用小工具。' })),
       el('div', { class: 'about-tags' },
         badge('本地运行', 'ok'),
         badge('数据不上传', 'ok'),

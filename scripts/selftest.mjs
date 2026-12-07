@@ -209,13 +209,6 @@ async function main() {
     return `${r.payload.data.targets.length} 个可清理项`;
   });
 
-  await check('GET /api/procs（服务进程）', async () => {
-    const r = await call(base, 'GET', '/api/procs');
-    assert(r.payload.ok, r.payload.error || '失败');
-    assert(Array.isArray(r.payload.data.items), '进程列表应为数组');
-    return `${r.payload.data.items.length} 个进程 / 端口 ${r.payload.data.ports.length}`;
-  });
-
   await check('GET /api/docker/overview（Docker 概览）', async () => {
     const r = await call(base, 'GET', '/api/docker/overview');
     assert(r.payload.ok, r.payload.error || '失败');
@@ -243,6 +236,14 @@ async function main() {
     return `${d.disks.length} 块盘 / ${d.partitions.length} 个分区`;
   });
 
+  await check('GET /api/storage/occupancy（类型占用图）', async () => {
+    const r = await call(base, 'GET', '/api/storage/occupancy?path=' + encodeURIComponent(fixture));
+    assert(r.payload.ok, r.payload.error || '失败');
+    assert(Array.isArray(r.payload.data.categories), '分类应为数组');
+    assert(Array.isArray(r.payload.data.categories) && r.payload.data.categories.length > 0, '应至少有一类');
+    return `${r.payload.data.categories.length} 类 / ${r.payload.data.files} 个文件`;
+  });
+
   await check('GET /api/update/check（版本检测）', async () => {
     const r = await call(base, 'GET', '/api/update/check');
     assert(r.payload.ok, r.payload.error || '失败');
@@ -250,17 +251,6 @@ async function main() {
     assert(typeof d.current === 'string' && d.current, '缺少当前版本');
     assert(typeof d.releases_url === 'string' && d.releases_url.includes('releases'), '缺少 Releases 链接');
     return `当前 v${d.current} / ${d.latest ? '最新 v' + d.latest : (d.error || '未取到最新')}`;
-  });
-
-  await check('GET /api/filemgr/list + analyze（文件管理）', async () => {
-    const list = await call(base, 'GET', '/api/filemgr/list');
-    assert(list.payload.ok, list.payload.error || '失败');
-    assert(Array.isArray(list.payload.data.entries), '目录列表应为数组');
-    const a = await call(base, 'GET', '/api/filemgr/analyze');
-    assert(a.payload.ok, a.payload.error || '失败');
-    assert(Array.isArray(a.payload.data.categories), '分类应为数组');
-    assert(Array.isArray(a.payload.data.largest), '大文件应为数组');
-    return `${list.payload.data.entries.length} 个条目 / ${a.payload.data.files} 个文件`;
   });
 
   await check('GET /api/security/overview（安全防护）', async () => {
@@ -306,20 +296,6 @@ async function main() {
     assert(r.payload.data.memory.total > 0, '内存总量异常');
     assert(Array.isArray(r.payload.data.disks), '磁盘列表异常');
     return `${r.payload.data.cores} 核 / ${r.payload.data.disks.length} 块盘`;
-  });
-
-  await check('GET /api/smart/overview', async () => {
-    const r = await call(base, 'GET', '/api/smart/overview');
-    assert(r.payload.ok, r.payload.error || '失败');
-    assert(Array.isArray(r.payload.data.disks), 'disks 不是数组');
-    return `${r.payload.data.disks.length} 块磁盘`;
-  });
-
-  await check('GET /api/smart/diagnose', async () => {
-    const r = await call(base, 'GET', '/api/smart/diagnose');
-    assert(r.payload.ok, r.payload.error || '失败');
-    assert(Array.isArray(r.payload.data.disks), 'disks 不是数组');
-    return `${r.payload.data.disks.length} 块磁盘诊断`;
   });
 
   await check('授权文件热加载（无需重启）', async () => {

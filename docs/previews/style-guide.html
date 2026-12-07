@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>统一设计语言 · 样板（效果预览）</title>
+<style>
+  :root{
+    --bg:#070a12; --bg-soft:#0a101c; --panel:rgba(15,22,36,.86); --panel-solid:#0e1626;
+    --border:rgba(148,173,214,.14); --border-strong:rgba(148,173,214,.26);
+    --text:#e7eefb; --muted:#7787a3; --accent:#4dabf7; --accent-soft:rgba(77,171,247,.14);
+    --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444;
+    --ok-soft:rgba(34,197,94,.10); --warn-soft:rgba(245,158,11,.12); --bad-soft:rgba(239,68,68,.13);
+    --mono:ui-monospace,"SFMono-Regular",Consolas,monospace;
+  }
+  html[data-theme="light"]{
+    --bg:#f7f8fa; --bg-soft:#f2f4f7; --panel:#ffffff; --panel-solid:#ffffff;
+    --border:#e6e8ee; --border-strong:#d9dde6;
+    --text:#111827; --muted:#8a93a5; --accent:#2563eb; --accent-soft:#eff4ff;
+    --ok:#16a34a; --warn:#d97706; --danger:#dc2626;
+    --ok-soft:rgba(22,163,74,.07); --warn-soft:rgba(217,119,6,.08); --bad-soft:rgba(220,38,38,.07);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,"Microsoft YaHei","PingFang SC",sans-serif;padding:24px}
+  .wrap{max-width:900px;margin:0 auto;display:grid;gap:16px}
+  .lead h1{font-size:18px}
+  .lead .d{color:var(--muted);font-size:12.5px;margin-top:3px;max-width:720px;line-height:1.7}
+
+  .sec{display:grid;gap:9px}
+  .sec-title{font-size:13px;font-weight:700;color:var(--muted);letter-spacing:.5px}
+
+  .pal{display:flex;gap:10px;flex-wrap:wrap}
+  .sw{flex:1;min-width:110px;border:1px solid var(--border);border-radius:11px;padding:10px 12px}
+  .sw .c{height:34px;border-radius:8px;margin-bottom:7px;border:1px solid var(--border-strong)}
+  .sw .n{font-size:12px;font-weight:700}
+  .sw .h{font-size:10.5px;color:var(--muted)}
+  .sw.accent .c{background:var(--accent)}
+  .sw.text .c{background:var(--text)}
+  .sw.muted .c{background:var(--muted)}
+  .sw.border .c{background:var(--border-strong)}
+  .sw.ok .c{background:var(--ok)}
+  .sw.warn .c{background:var(--warn)}
+  .sw.danger .c{background:var(--danger)}
+
+  /* 按钮：去渐变、纯强调色 */
+  .btns{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+  .b{font-size:12.5px;padding:7px 15px;border-radius:9px;font-weight:600;cursor:pointer;font-family:inherit}
+  .b.primary{background:var(--accent);color:var(--accent-soft);border:1px solid var(--accent)}
+  .b.second{background:transparent;color:var(--text);border:1px solid var(--border-strong)}
+  .b.ghost{background:transparent;color:var(--muted);border:1px solid transparent}
+  .b.danger{background:transparent;color:var(--danger);border:1px solid var(--danger)}
+
+  /* 状态徽：克制单色 */
+  .badges{display:flex;gap:9px;flex-wrap:wrap}
+  .mk{font-size:11.5px;padding:2px 10px;border-radius:99px;font-weight:600}
+  .mk.ok{color:var(--ok);background:var(--ok-soft)}
+  .mk.warn{color:var(--warn);background:var(--warn-soft)}
+  .mk.bad{color:var(--danger);background:var(--bad-soft)}
+  .mk.info{color:var(--accent);background:var(--accent-soft)}
+
+  /* 评分环：accent 单色细描边，无渐变无光晕 */
+  .score{display:flex;align-items:center;gap:26px;background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:18px 22px}
+  .ring{position:relative;width:124px;height:124px;flex:none}
+  .ring svg{display:block}
+  .ring .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .ring .n{font-size:32px;font-weight:800;line-height:1}
+  .ring .l{font-size:10.5px;color:var(--muted);margin-top:3px;letter-spacing:2px}
+  .score .info .sum{font-size:13px;margin-top:8px;color:var(--text)}
+  .score .info .sum .e{color:var(--accent);font-weight:700}
+  .score .info .meta{margin-top:12px;display:flex;gap:18px;font-size:12px;color:var(--muted)}
+  .score .info .meta b{font-size:14px;font-weight:800}
+  .score .info .meta .i b{color:var(--ok)} .score .info .meta .w b{color:var(--warn)} .score .info .meta .b b{color:var(--danger)}
+
+  /* 体检拉片：统一单色图标 + 克制状态 */
+  .film{display:grid;gap:7px}
+  .strip{display:flex;align-items:center;gap:11px;background:var(--panel);border:1px solid var(--border);border-radius:11px;padding:11px 14px}
+  .strip.bad{border-left:3px solid var(--danger);background:var(--panel)}
+  .strip.warn{border-left:3px solid var(--warn);background:var(--panel)}
+  .strip.ok{border-left:3px solid transparent}
+  .ico{width:30px;height:30px;flex:none;color:var(--muted)}
+  .strip .t{font-size:13.5px;font-weight:700}
+  .strip .s{color:var(--muted);font-size:12px;margin-top:1px}
+  .strip .right{margin-left:auto;display:flex;align-items:center;gap:9px;flex:none}
+
+  /* Docker 容器卡：统一 */
+  .ccard{display:flex;align-items:center;gap:13px;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:12px 15px}
+  .ccard.bad{border-left:3px solid var(--danger)}
+  .cube{width:38px;height:38px;border-radius:9px;background:var(--accent-soft);color:var(--accent);display:flex;align-items:center;justify-content:center;flex:none}
+  .ccard .cn{font-size:14px;font-weight:700}
+  .ccard .img{color:var(--muted);font-size:11.5px;font-family:var(--mono);margin-top:1px}
+  .ccard .ops{margin-left:auto;display:flex;gap:6px;align-items:center;flex:none}
+
+  .preview-stamp{position:fixed;right:12px;top:12px;font-size:11px;color:var(--muted);border:1px dashed var(--border-strong);padding:3px 8px;border-radius:8px;background:var(--bg);z-index:6}
+  #toggle{position:fixed;right:12px;top:42px;z-index:6;font-size:12px;background:var(--bg-soft);color:var(--text);border:1px solid var(--border-strong);padding:5px 11px;border-radius:9px;cursor:pointer}
+  .svgline{stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+</style>
+</head>
+<body>
+<div class="preview-stamp">效果预览 · 统一设计语言</div>
+<button id="toggle" type="button">🌙 夜晚</button>
+
+<div class="wrap">
+  <div class="lead">
+    <h1>统一设计语言</h1>
+    <div class="d">规则：<b style="color:var(--accent)">一个强调色</b>（--accent）+ 中性灰阶为主体 + 状态色仅用于<u>状态点/徽</u>。图标全部用<b>线性单色 SVG</b>（stroke 无填充），去渐变、去彩虹、去 emoji、去光晕。全站所有页面共用这一套。</div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title">色板（全站 token）</div>
+    <div class="pal">
+      <div class="sw accent"><div class="c"></div><div class="n">--accent</div><div class="h">唯一强调色 · 主按钮/选中/链接</div></div>
+      <div class="sw text"><div class="c"></div><div class="n">--text</div><div class="h">正文/标题</div></div>
+      <div class="sw muted"><div class="c"></div><div class="n">--muted</div><div class="h">次要文字/辅助/图标</div></div>
+      <div class="sw border"><div class="c"></div><div class="n">--border</div><div class="h">分割线/边框（灰阶）</div></div>
+      <div class="sw ok"><div class="c"></div><div class="n">--ok</div><div class="h">状态·正常</div></div>
+      <div class="sw warn"><div class="c"></div><div class="n">--warn</div><div class="h">状态·注意</div></div>
+      <div class="sw danger"><div class="c"></div><div class="n">--danger</div><div class="h">状态·异常</div></div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title">按钮（无渐变、纯色强调）</div>
+    <div class="btns">
+      <button class="b primary" type="button">主操作</button>
+      <button class="b second" type="button">次要</button>
+      <button class="b ghost" type="button">文字</button>
+      <button class="b danger" type="button">危险</button>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title">状态徽（克制单色）</div>
+    <div class="badges">
+      <span class="mk ok">正常</span><span class="mk warn">注意</span><span class="mk bad">异常</span><span class="mk info">信息</span>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title">评分环（accent 单色描边，无渐变无光晕）</div>
+    <div class="score">
+      <div class="ring" id="ring"><div class="center"><div class="n" id="num">77</div><div class="l">健康分</div></div></div>
+      <div class="info">
+        <div class="sum">整体<span class="e">基本正常</span>，5 项注意、1 项异常</div>
+        <div class="meta"><span class="i">正常 <b>8</b></span><span class="w">注意 <b>5</b></span><span class="b">异常 <b>1</b></span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title">体检拉片（左侧色条 + 线性图标 + 克制状态）</div>
+    <div class="film">
+      <div class="strip bad">
+        <svg class="ico" viewBox="0 0 24 24"><path class="svgline" d="M3 5h16v14H3z"/><path class="svgline" d="M8 9h8M8 13h6"/></svg>
+        <div><div class="t">核心服务未运行</div><div class="s">ysp-live 已退出（OOMKilled）</div></div>
+        <div class="right"><span class="mk bad">异常</span><button class="b second" type="button">重启</button></div>
+      </div>
+      <div class="strip warn">
+        <svg class="ico" viewBox="0 0 24 24"><path class="svgline" d="M12 3v12"/><path class="svgline" d="M6 9l6 6 6-6"/><path class="svgline" d="M5 21h14"/></svg>
+        <div><div class="t">公网端口暴露</div><div class="s">22 / 443 / 9527 公网可达</div></div>
+        <div class="right"><span class="mk warn">注意</span><span style="color:var(--muted);font-size:12px">手动 ›</span></div>
+      </div>
+      <div class="strip ok">
+        <svg class="ico" viewBox="0 0 24 24"><path class="svgline" d="M4 12l5 5L20 6"/></svg>
+        <div><div class="t">CPU 负载正常</div><div class="s">负载 0.42 · 4 核</div></div>
+        <div class="right"><span class="mk ok">正常</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title">Docker 容器卡（统一图标方块 + 统一按钮）</div>
+    <div class="ccard bad">
+      <div class="cube"><svg width="20" height="20" viewBox="0 0 24 24"><path class="svgline" d="M12 3l8 4v10l-8 4-8-4V7z"/></svg></div>
+      <div><div class="cn">YSP Live</div><div class="img">wuenci514/ysp-live:latest</div></div>
+      <div class="ops"><span class="mk bad">已退出</span><button class="b second" type="button">启动</button><button class="b ghost" type="button">日志</button></div>
+    </div>
+    <div class="ccard">
+      <div class="cube"><svg width="20" height="20" viewBox="0 0 24 24"><path class="svgline" d="M12 3l8 4v10l-8 4-8-4V7z"/></svg></div>
+      <div><div class="cn">Navidrome</div><div class="img">deluan/navidrome:latest</div></div>
+      <div class="ops"><span class="mk ok">运行中</span><button class="b primary" type="button">打开</button><button class="b ghost" type="button">日志</button></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var pct=77, R=52, C=2*Math.PI*R, off=C*(1-pct/100);
+  var svgns='http://www.w3.org/2000/svg', svg=document.createElementNS(svgns,'svg');
+  svg.setAttribute('viewBox','0 0 124 124');svg.setAttribute('width','124');svg.setAttribute('height','124');
+  var tr=document.createElementNS(svgns,'circle');tr.setAttribute('cx',62);tr.setAttribute('cy',62);tr.setAttribute('r',R);tr.setAttribute('fill','none');tr.setAttribute('stroke','var(--border-strong)');tr.setAttribute('stroke-width',6);tr.setAttribute('stroke-linecap','round');svg.appendChild(tr);
+  var fg=document.createElementNS(svgns,'circle');fg.setAttribute('cx',62);fg.setAttribute('cy',62);fg.setAttribute('r',R);fg.setAttribute('fill','none');fg.setAttribute('stroke','var(--accent)');fg.setAttribute('stroke-width',6);fg.setAttribute('stroke-linecap','round');fg.setAttribute('stroke-dasharray',String(C));fg.setAttribute('stroke-dashoffset',String(off));fg.setAttribute('transform','rotate(-90 62 62)');svg.appendChild(fg);
+  document.getElementById('ring').prepend(svg);
+})();
+</script>
+<script>
+(function(){
+  var q = new URLSearchParams(location.search);
+  var t = q.get('theme') || localStorage.getItem('prev-theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  document.documentElement.dataset.theme = t;
+  var b = document.getElementById('toggle');
+  function sync(){ b.dataset.cur = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'; b.textContent = b.dataset.cur === 'light' ? '🌞 白天' : '🌙 夜晚'; }
+  b.addEventListener('click', function(){ document.documentElement.dataset.theme = b.dataset.cur === 'light' ? 'dark' : 'light'; localStorage.setItem('prev-theme', document.documentElement.dataset.theme); sync(); });
+  sync();
+})();
+</script>
+</body>
+</html>

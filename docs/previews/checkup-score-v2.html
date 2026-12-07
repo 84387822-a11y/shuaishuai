@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>一键体检 · 评分重设计（精致渐变环）</title>
+<style>
+  :root{
+    --bg:#070a12; --bg-soft:#0a101c; --panel:rgba(15,22,36,.86); --panel-solid:#0e1626;
+    --border:rgba(148,173,214,.14); --border-strong:rgba(148,173,214,.26);
+    --text:#e7eefb; --muted:#7787a3; --accent:#4dabf7; --accent-soft:rgba(77,171,247,.14);
+    --ok:#22c55e; --warn:#f59e0b; --danger:#ef4444;
+    --ok-soft:rgba(34,197,94,.10); --warn-soft:rgba(245,158,11,.12); --bad-soft:rgba(239,68,68,.13);
+    --mono:ui-monospace,"SFMono-Regular",Consolas,monospace;
+  }
+  html[data-theme="light"]{
+    --bg:#f7f8fa; --bg-soft:#f2f4f7; --panel:#ffffff; --panel-solid:#ffffff;
+    --border:#e6e8ee; --border-strong:#d9dde6;
+    --text:#111827; --muted:#8a93a5; --accent:#2563eb; --accent-soft:#eff4ff;
+    --ok:#16a34a; --warn:#d97706; --danger:#dc2626;
+    --ok-soft:rgba(22,163,74,.07); --warn-soft:rgba(217,119,6,.08); --bad-soft:rgba(220,38,38,.07);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:14px/1.55 -apple-system,"Microsoft YaHei","PingFang SC",sans-serif;padding:30px}
+  .wrap{max-width:860px;margin:0 auto;display:grid;gap:16px}
+
+  .head{display:flex;align-items:center;gap:9px}
+  .head h1{font-size:18px}
+  .head .r{margin-left:auto}
+  .btn{background:linear-gradient(135deg,#4dabf7,#6f8cf7);color:#04101f;border:0;padding:7px 14px;border-radius:9px;font-weight:700;cursor:pointer;font-size:12.5px}
+  .time{color:var(--muted);font-size:12px;margin-right:8px}
+
+  /* 评分主卡 */
+  .scorecard{display:flex;align-items:center;gap:30px;background:var(--panel);border:1px solid var(--border);border-radius:18px;padding:22px 26px}
+  .ring{position:relative;width:150px;height:150px;flex:none}
+  .ring svg{display:block}
+  .ring .center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .ring .n{font-size:40px;font-weight:800;line-height:1;letter-spacing:-1px}
+  .ring .l{font-size:11px;color:var(--muted);margin-top:3px;letter-spacing:2px}
+
+  .info{min-width:0}
+  .info .stat{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:700;color:var(--warn);padding:3px 12px;border-radius:99px;border:1px solid var(--warn);background:var(--warn-soft)}
+  .info .sum{margin-top:11px;font-size:13px;color:var(--text)}
+  .info .sum b{color:var(--warn)}
+  .info .sum b.bad{color:var(--danger)}
+  .info .meta{margin-top:13px;display:flex;gap:18px;font-size:12px;color:var(--muted)}
+  .info .meta b{font-size:14px;font-weight:800}
+  .info .meta .i b{color:var(--ok)} .info .meta .w b{color:var(--warn)} .info .meta .b b{color:var(--danger)}
+
+  .note{margin-top:16px;font-size:11.5px;color:var(--muted);border:1px dashed var(--border-strong);border-radius:9px;padding:8px 12px}
+
+  .preview-stamp{position:fixed;right:12px;top:12px;font-size:11px;color:var(--muted);border:1px dashed var(--border-strong);padding:3px 8px;border-radius:8px;background:var(--bg);z-index:6}
+  #toggle{position:fixed;right:12px;top:42px;z-index:6;font-size:12px;background:var(--bg-soft);color:var(--text);border:1px solid var(--border-strong);padding:5px 11px;border-radius:9px;cursor:pointer}
+</style>
+</head>
+<body data-theme-handler>
+<div class="preview-stamp">效果预览 · 评分重设计</div>
+<button id="toggle" type="button">🌙 夜晚</button>
+
+<div class="wrap">
+  <div class="head">
+    <h1>🩺 一键体检</h1>
+    <div class="r"><span class="time">⏱ 刚刚</span><button class="btn" type="button">重新体检</button></div>
+  </div>
+
+  <div class="scorecard">
+    <div class="ring" id="ring">
+      <!-- 渐变环由 JS 填充 -->
+      <div class="center"><div class="n" id="num">77</div><div class="l">健康分</div></div>
+    </div>
+    <div class="info">
+      <div class="stat">● 需留意</div>
+      <div class="sum">整体<b>基本正常</b>，<b>5</b> 项注意、<b class="bad">1</b> 项异常，暂不影响使用。</div>
+      <div class="meta">
+        <span class="i">正常 <b>8</b></span>
+        <span class="w">注意 <b>5</b></span>
+        <span class="b">异常 <b>1</b></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="note">设计语言：细描边渐变环（圆头、浅轨道）+ 中心大数字 + 分层信息（状态胶囊 / 一句话结论 / 计数）。分数档变色：≥80 绿渐变、60–79 橙渐变、&lt;60 红渐变。</div>
+</div>
+
+<script>
+var pct = 77;
+var col = { '77': ['#f59e0b','#fb923c'], '90': ['#22c55e','#4ade80'], '45': ['#ef4444','#f87171'] };
+var g = col['77']; // 实际按分数档选
+var R = 62, C = 2 * Math.PI * R, off = C * (1 - pct / 100);
+var svgns='http://www.w3.org/2000/svg';
+var svg=document.createElementNS(svgns,'svg');
+svg.setAttribute('viewBox','0 0 150 150');
+svg.setAttribute('width','150');svg.setAttribute('height','150');
+var defs=document.createElementNS(svgns,'defs');
+var lg=document.createElementNS(svgns,'linearGradient');lg.id='scg';lg.setAttribute('x1','0');lg.setAttribute('y1','0');lg.setAttribute('x2','1');lg.setAttribute('y2','1');
+var s1=document.createElementNS(svgns,'stop');s1.setAttribute('offset','0');s1.setAttribute('stop-color',g[1]);
+var s2=document.createElementNS(svgns,'stop');s2.setAttribute('offset','1');s2.setAttribute('stop-color',g[0]);
+lg.appendChild(s1);lg.appendChild(s2);defs.appendChild(lg);svg.appendChild(defs);
+function circle(clazz, stroke, w, dash, offs){ var c=document.createElementNS(svgns,'circle'); c.setAttribute('cx',75);c.setAttribute('cy',75);c.setAttribute('r',R);c.setAttribute('fill','none');c.setAttribute('stroke',stroke);c.setAttribute('stroke-width',w);c.setAttribute('stroke-linecap','round'); if(clazz==='track'){c.setAttribute('stroke-opacity','');} if(dash){c.setAttribute('stroke-dasharray',dash);c.setAttribute('stroke-dashoffset',offs);c.setAttribute('transform','rotate(-90 75 75)');} c.setAttribute('style','filter:'+(clazz==='fg'?'drop-shadow(0 0 6px '+g[0]+'55)':'none')); svg.appendChild(c); }
+circle('track','var(--border-strong)',7,null,null);
+circle('fg','url(#scg)',7,String(C),off);
+document.getElementById('ring').prepend(svg);
+document.getElementById('num').style.color=g[0];
+</script>
+
+<script>
+(function(){
+  var q = new URLSearchParams(location.search);
+  var t = q.get('theme') || localStorage.getItem('prev-theme') || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  document.documentElement.dataset.theme = t;
+  var b = document.getElementById('toggle');
+  function sync(){ b.dataset.cur = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark'; b.textContent = b.dataset.cur === 'light' ? '🌞 白天' : '🌙 夜晚'; }
+  b.addEventListener('click', function(){ document.documentElement.dataset.theme = b.dataset.cur === 'light' ? 'dark' : 'light'; localStorage.setItem('prev-theme', document.documentElement.dataset.theme); sync(); });
+  sync();
+})();
+</script>
+</body>
+</html>

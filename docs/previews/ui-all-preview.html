@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>统一设计语言 · 全站预览</title>
+<style>
+  :root{
+    --bg-h:#0a0d12; --sf-h:#11151d; --st-h:#161b25;
+    --tx-h:#eceef2; --mt-h:#7b8290; --li-h:rgba(255,255,255,.08); --li2-h:rgba(255,255,255,.15);
+    --ac-h:#7ba9f0; --ok-h:#3fb68b; --wa-h:#c99a3c; --ba-h:#e5544c;
+    --bg-l:#f7f8f9; --sf-l:#ffffff; --st-l:#eef0f3;
+    --tx-l:#171a1f; --mt-l:#7a808c; --li-l:#e5e8ed; --li2-l:#d3d8df;
+    --ac-l:#2b6ed7; --ok-l:#12805c; --wa-l:#a5770a; --ba-l:#c53030;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:-apple-system,"SF Pro Text","Inter","Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif;
+    --r:10px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html[data-theme="dark"]{--bg:var(--bg-h);--sf:var(--sf-h);--st:var(--st-h);--tx:var(--tx-h);--mt:var(--mt-h);--li:var(--li-h);--li2:var(--li2-h);--ac:var(--ac-h);--ok:var(--ok-h);--wa:var(--wa-h);--ba:var(--ba-h)}
+  html[data-theme="light"]{--bg:var(--bg-l);--sf:var(--sf-l);--st:var(--st-l);--tx:var(--tx-l);--mt:var(--mt-l);--li:var(--li-l);--li2:var(--li2-l);--ac:var(--ac-l);--ok:var(--ok-l);--wa:var(--wa-l);--ba:var(--ba-l)}
+  html,body{min-height:100%}
+  body{font:400 13.5px/1.5 var(--sans);background:var(--bg);color:var(--tx);padding:30px; -webkit-font-smoothing:antialiased}
+  .lead{max-width:900px;margin:0 auto 22px;color:var(--mt);font-size:12.5px;line-height:1.7}
+  .lead b{color:var(--tx)}
+
+  .grid{max-width:1080px;margin:0 auto;display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
+  .pg{background:var(--sf);border:1px solid var(--li);border-radius:15px;padding:26px;min-height:380px;display:flex;flex-direction:column}
+  .pg .gname{font-size:11px;letter-spacing:.12em;color:var(--mt);text-transform:uppercase;margin-bottom:18px;border-bottom:1px solid var(--li);padding-bottom:10px}
+
+  /* 统一导航行 */
+  .nav{display:flex;gap:14px;font-size:11.5px;color:var(--mt);margin-bottom:22px}
+  .nav b{color:var(--tx);font-weight:600}
+
+  /* 大数字 */
+  .num{font:250 56px/1 var(--mono);letter-spacing:-.02em}
+  .num.sm{font-size:38px}
+  .num.warn{color:var(--wa)}
+  .num.ok{color:var(--ok)}
+  .num .u{font:400 13px var(--sans);color:var(--mt);letter-spacing:0}
+  .stt{margin-top:12px}
+  .stt .l{font-size:13px;font-weight:500}
+  .stt .l .em{color:var(--wa)}
+  .stt .s{color:var(--mt);font-size:12px;margin-top:3px}
+
+  /* 行列表（克制） */
+  .rows{margin-top:auto}
+  .row{display:flex;align-items:center;gap:11px;padding:9px 0;border-bottom:1px solid var(--li)}
+  .row:last-child{border-bottom:0}
+  .dot{width:6px;height:6px;border-radius:50%;flex:none}
+  .dot.ok{background:var(--ok)} .dot.wa{background:var(--wa)} .dot.ba{background:var(--ba)}
+  .row .t{font-size:13px}
+  .row .t .tag{color:var(--mt);font-size:11.5px;font-weight:400}
+  .row .s{color:var(--mt);font-size:11.5px;margin-left:auto;font-family:var(--mono)}
+  .row .s code{font:11px var(--mono)}
+
+  /* 概览一行等宽数字 */
+  .meter{display:flex;align-items:baseline;gap:14px;margin-bottom:18px;padding-bottom:12px;border-bottom:1px solid var(--li)}
+  .meter .m .v{font:600 18px var(--mono)}
+  .meter .m .lb{font-size:10.5px;color:var(--mt);letter-spacing:.05em}
+
+  /* 容量条：单色细 */
+  .vol{margin-bottom:16px}
+  .vol .bar{height:5px;border-radius:3px;background:var(--st);overflow:hidden;margin-top:7px}
+  .vol .bar i{display:block;height:100%;background:var(--wa);border-radius:3px}
+  .vol .hd{display:flex;justify-content:space-between;font-size:12.5px}
+  .vol .hd b{font-family:var(--mono);font-weight:600}
+  .vol .hd span{color:var(--mt);font-size:11.5px}
+
+  /* 按钮：纯色 accent，无渐变 */
+  .bt{font:600 12.5px var(--sans);border-radius:8px;padding:8px 14px;cursor:pointer;border:1px solid var(--li2);background:transparent;color:var(--tx)}
+  .bt.ac{background:var(--ac);border-color:var(--ac);color:var(--bg);font-weight:650}
+  .bt .dim{opacity:.0}
+
+  footer{max-width:900px;margin:18px auto 0;color:var(--mt);font-size:11.5px;line-height:1.7}
+
+  #toggle{position:fixed;right:14px;top:14px;font:600 12px var(--sans);background:var(--sf);color:var(--tx);border:1px solid var(--li2);padding:6px 13px;border-radius:8px;cursor:pointer}
+  .stamp{position:fixed;left:14px;top:14px;font-size:11px;color:var(--mt)}
+</style>
+</head>
+<body>
+<div class="stamp">统一设计语言 · 全站预览（黑白）</div>
+<button id="toggle" type="button">夜</button>
+
+<div class="lead">全站五页同一套语言：<b>近单色 + 唯一强调色</b>、<b>小圆角</b>、<b>大留白</b>、<b>等宽数字</b>、状态只做<b>6px 小圆点</b>。去渐变、去光晕、去 emoji、去彩虹徽。</div>
+
+<div class="grid">
+  <!-- 体检 -->
+  <div class="pg">
+    <div class="gname">体检</div>
+    <nav class="nav"><b>体检</b><span>清理</span><span>Docker</span></nav>
+    <div class="num warn">77.</div>
+    <div class="stt"><div class="l">需<span class="em">留意</span></div><div class="s">5 项注意 · 1 项异常</div></div>
+    <div class="rows">
+      <div class="row"><span class="dot ba"></span><span class="t">核心服务未运行 <span class="tag">· ysp-live</span></span></div>
+      <div class="row"><span class="dot wa"></span><span class="t">端口向外监听</span></div>
+      <div class="row"><span class="dot wa"></span><span class="t">SSH 开放 root</span></div>
+    </div>
+    <div style="margin-top:auto;padding-top:18px"><button class="bt" style="width:100%">重新体检</button></div>
+  </div>
+
+  <!-- 清理 -->
+  <div class="pg">
+    <div class="gname">清理</div>
+    <nav class="nav"><span>体检</span><b>清理</b><span>Docker</span></nav>
+    <div class="num ok">3.2<span class="u"> GB</span></div>
+    <div class="stt"><div class="l">可回收空间</div><div class="s">扫描完成 · 上次清理 1.1 GB</div></div>
+    <div class="rows">
+      <div class="row"><span class="dot ok"></span><span class="t">悬空镜像</span><span class="s">1.8 GB</span></div>
+      <div class="row"><span class="dot ok"></span><span class="t">构建缓存</span><span class="s">0.9 GB</span></div>
+      <div class="row"><span class="dot ok"></span><span class="t">已停止容器</span><span class="s">0.5 GB</span></div>
+    </div>
+    <div style="margin-top:auto;padding-top:18px"><button class="bt ac" style="width:100%">清理 3.2 GB</button></div>
+  </div>
+
+  <!-- Docker -->
+  <div class="pg">
+    <div class="gname">Docker</div>
+    <nav class="nav"><span>体检</span><span>清理</span><b>Docker</b></nav>
+    <div class="meter">
+      <div class="m"><div class="v">3</div><div class="lb">运行</div></div>
+      <div class="m"><div class="v">2</div><div class="lb">停止</div></div>
+      <div class="m"><div class="v">8</div><div class="lb">镜像</div></div>
+    </div>
+    <div class="rows" style="margin-top:auto">
+      <div class="row"><span class="dot ok"></span><span class="t">Navidrome</span><span class="s">4533</span></div>
+      <div class="row"><span class="dot ok"></span><span class="t">Jellyfin</span><span class="s">8096</span></div>
+      <div class="row"><span class="dot ba"></span><span class="t">YSP Live <span class="tag">· 异常</span></span><span class="s">8767</span></div>
+      <div class="row"><span class="dot"></span><span class="t" style="color:var(--mt)">lx-server</span><span class="s">9527</span></div>
+    </div>
+  </div>
+
+  <!-- 存储 -->
+  <div class="pg">
+    <div class="gname">存储</div>
+    <nav class="nav"><b>存储</b><span>监控</span></nav>
+    <div class="vol">
+      <div class="hd"><b>68%</b><span>已用 13.5 / 19.9 TB</span></div>
+      <div class="bar"><i style="width:68%"></i></div>
+    </div>
+    <div class="rows">
+      <div class="row"><span class="dot ok"></span><span class="t">系统盘</span><span class="s">240 GB</span></div>
+      <div class="row"><span class="dot ok"></span><span class="t">数据卷</span><span class="s">2.0 TB</span></div>
+      <div class="row"><span class="dot ok"></span><span class="t">媒体盘</span><span class="s">20 TB</span></div>
+    </div>
+  </div>
+
+  <!-- 监控 -->
+  <div class="pg">
+    <div class="gname">监控</div>
+    <nav class="nav"><span>存储</span><b>监控</b></nav>
+    <div class="meter">
+      <div class="m"><div class="v" style="color:var(--ok)">12<small style="font-size:12px">%</small></div><div class="lb">CPU</div></div>
+      <div class="m"><div class="v">38<small style="font-size:12px">%</small></div><div class="lb">内存</div></div>
+    </div>
+    <div class="rows">
+      <div class="row"><span class="t">上行</span><span class="s">0.4 MB/s</span></div>
+      <div class="row"><span class="t">下行</span><span class="s">2.1 MB/s</span></div>
+      <div class="row"><span class="t">温度</span><span class="s">41°C</span></div>
+    </div>
+  </div>
+</div>
+
+<footer>方向：全站五页共用一根主线 —— 一个分数或关键数字作焦点，其余全部次要灰阶；统一等宽数字、小圆角、6px 状态点、唯一 accent 按钮。确认方向后我照这套把 <b>全部页面</b>（体检/清理/Docker/存储/监控/网络/安全/应用/设置/关于）一次性落地统一。</footer>
+
+<script>
+(function(){
+  var q=new URLSearchParams(location.search),t=q.get('theme')||localStorage.getItem('prev-theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');
+  document.documentElement.dataset.theme=t;
+  var b=document.getElementById('toggle');
+  function s(){b.dataset.cur=document.documentElement.dataset.theme==='light'?'light':'dark';b.textContent=b.dataset.cur==='light'?'白':'夜';}
+  b.addEventListener('click',function(){document.documentElement.dataset.theme=b.dataset.cur==='light'?'dark':'light';localStorage.setItem('prev-theme',document.documentElement.dataset.theme);s();});s();
+})();
+</script>
+</body>
+</html>

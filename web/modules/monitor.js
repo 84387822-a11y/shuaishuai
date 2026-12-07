@@ -485,7 +485,6 @@ const SHORTCUTS = {
   'sc-apps': { title: '应用中心', icon: '🗂', hash: '#/apps', desc: '一键部署常用应用' },
   'sc-checkup': { title: '一键体检', icon: '🩺', hash: '#/checkup', desc: '10 项系统检查' },
   'sc-cleanup': { title: '系统清理', icon: '🧹', hash: '#/cleanup', desc: '回收磁盘空间' },
-  'sc-files': { title: '文件管理', icon: '📁', hash: '#/filemgr', desc: '浏览与大文件排行' },
   'sc-docker': { title: 'Docker', icon: '🐳', hash: '#/docker', desc: '容器与镜像' },
   'sc-net': { title: '网络诊断', icon: '🌐', hash: '#/netdiag', desc: '连通性与测速' },
 };
@@ -815,19 +814,21 @@ export async function render(root) {
     repaint();
   }, { variant: 'ghost' });
 
-  root.appendChild(el('div', { class: 'pulse-toolbar' },
+  const toolbar = el('div', { class: 'pulse-toolbar' },
     button('刷新', () => { load(false); loadDocker(); loadWeather(); }, { variant: 'ghost' }),
     editBtn,
-    button('⛶ 全屏监控', () => enterKiosk(), { variant: 'primary' })));
+    button('⛶ 全屏监控', () => enterKiosk(), { variant: 'primary' }));
   const locateBtn = button('自动识别', () => autoLocate(), { variant: 'ghost' });
   locateBtn.title = '通过公网 IP 识别城市（会向第三方 IP 定位服务发送你的公网 IP）；失败时退回本机时区推断';
-  root.appendChild(el('div', { class: 'pulse-weather-bar' },
+  const weatherRow = el('div', { class: 'pulse-weather-bar' },
     el('span', { class: 'field-label', text: '天气城市' }),
     weatherInput,
     button('保存并刷新', () => saveWeather(), { variant: 'ghost' }),
     button('更新天气', () => loadWeather(), { variant: 'ghost' }),
     locateBtn,
-    weatherBar));
+    weatherBar);
+  // 天气与工具栏合并成一行，避免顶部留一大块空白
+  root.appendChild(el('div', { class: 'pulse-top-row' }, weatherRow, toolbar));
   root.appendChild(addPanel);
   root.appendChild(content);
 

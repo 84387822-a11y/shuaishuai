@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>体检 · 极简（方向示意）</title>
+<style>
+  :root{
+    --bg-h:#0a0d12; --bg-l:#fbfbfc;
+    --tx-h:#eef0f4; --tx-l:#15181d;
+    --mt-h:#797f8c; --mt-l:#8b8f98;
+    --ok-h:#41b883;  --ok-l:#0e9f6e;
+    --warn-h:#c99a3c; --warn-l:#b8860b;
+    --bad-h:#e5544c; --bad-l:#c53030;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:-apple-system,"SF Pro Text","Inter","Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html[data-theme="dark"]{--bg:var(--bg-h);--tx:var(--tx-h);--mt:var(--mt-h);--ok:var(--ok-h);--warn:var(--warn-h);--bad:var(--bad-h)}
+  html[data-theme="light"]{--bg:var(--bg-l);--tx:var(--tx-l);--mt:var(--mt-l);--ok:var(--ok-l);--warn:var(--warn-l);--bad:var(--bad-l)}
+  html,body{height:100%}
+  body{font:400 14px/1.5 var(--sans);background:var(--bg);color:var(--tx);-webkit-font-smoothing:antialiased}
+
+  /* 极窄内容轴 + 巨大留白 */
+  .wrap{max-width:420px;margin:0 auto;min-height:100%;display:flex;flex-direction:column;padding:8vh 24px 40px}
+
+  .nav{display:flex;gap:18px;color:var(--mt);font-size:12px;letter-spacing:.02em}
+  .nav b{color:var(--tx);font-weight:500}
+
+  /* 中央焦点：一个分数，单色，靠比例 */
+  .focus{margin-top:11vh}
+  .num{font:200 92px/1 var(--mono);letter-spacing:-.03em;font-weight:250}
+  .num .n{font-weight:200}
+  .num::after{content:"."}
+  .state{margin-top:14px;color:var(--warn);font-size:14px;font-weight:500}
+  .sub{margin-top:6px;color:var(--mt);font-size:12.5px}
+
+  /* 问题区：极少，空白作间隔，无卡片无边框 */
+  .issues{margin-top:14vh;display:grid;gap:26px}
+  .secTitle{font-size:11px;letter-spacing:.14em;color:var(--mt);text-transform:uppercase}
+  .issue{display:grid;gap:3px}
+  .issue .t{display:flex;align-items:baseline;gap:10px;font-size:14px}
+  .issue .t .d{width:5px;height:5px;border-radius:50%;align-self:center;flex:none}
+  .issue .t .d.bad{background:var(--bad)}
+  .issue .t .d.warn{background:var(--warn)}
+  .issue .t span{color:var(--mt);font-size:12px}
+  .issue .s{color:var(--mt);font-size:12px;padding-left:15px}
+  .issue .s code{font:11.5px var(--mono);color:var(--tx)}
+
+  footer{margin-top:auto;padding-top:9vh;display:flex;justify-content:space-between;align-items:center;color:var(--mt);font-size:12.5px}
+  footer .b{color:var(--tx)}
+
+  #toggle{position:fixed;right:16px;top:16px;font:500 12px var(--sans);background:transparent;color:var(--mt);border:1px solid var(--mt);opacity:.5;padding:5px 12px;border-radius:6px;cursor:pointer}
+  .stamp{position:fixed;left:16px;top:16px;font-size:11px;color:var(--mt);opacity:.6}
+</style>
+</head>
+<body>
+<div class="stamp">方向示意 · 极简</div>
+<button id="toggle" type="button">夜</button>
+
+<div class="wrap">
+  <nav class="nav"><b>体检</b><span>清理</span><span>应用</span><span>Docker</span></nav>
+
+  <div class="focus">
+    <div class="num">77</div>
+    <div class="state">需留意</div>
+    <div class="sub">5 项注意 · 1 项异常</div>
+  </div>
+
+  <div class="issues">
+    <div class="secTitle">待处理</div>
+    <div class="issue">
+      <div class="t"><i class="d bad"></i>核心服务未运行<span>异常</span></div>
+      <div class="s">ysp-live · <code>OOMKilled</code></div>
+    </div>
+    <div class="issue">
+      <div class="t"><i class="d warn"></i>端口向外监听<span>注意</span></div>
+      <div class="s">本地 <code>0.0.0.0</code> · 局域网可达</div>
+    </div>
+    <div class="issue">
+      <div class="t"><i class="d warn"></i>存储将满<span>注意</span></div>
+      <div class="s"><code>/vol1</code> · 68% · 13.5 / 19.9 TB</div>
+    </div>
+    <div class="issue">
+      <div class="t"><i class="d warn"></i>SSH 开放 root<span>注意</span></div>
+      <div class="s">需系统层修改</div>
+    </div>
+  </div>
+
+  <footer>
+    <span>已完成 14 项</span>
+    <span class="b">重新体检</span>
+  </footer>
+</div>
+
+<script>
+(function(){
+  var q=new URLSearchParams(location.search),t=q.get('theme')||localStorage.getItem('prev-theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');
+  document.documentElement.dataset.theme=t;
+  var b=document.getElementById('toggle');
+  function s(){b.dataset.cur=document.documentElement.dataset.theme==='light'?'light':'dark';b.textContent=b.dataset.cur==='light'?'白':'夜';}
+  b.addEventListener('click',function(){document.documentElement.dataset.theme=b.dataset.cur==='light'?'dark':'light';localStorage.setItem('prev-theme',document.documentElement.dataset.theme);s();});s();
+})();
+</script>
+</body>
+</html>
