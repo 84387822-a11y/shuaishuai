@@ -5,8 +5,9 @@
 | 平台 | 文件 | SHA256 |
 |---|---|---|
 | x86 | `shuaishuai_1.1.0_x86.fpk` | `78e9329e9a2208222435b5615a905ed64f48f10d554a4f392ec7353b425cc652` |
+| arm | `shuaishuai_1.1.0_arm.fpk` | `a2e6b3f93481e131c16a024ea352b1877beefdce1c05fb399b4a2b7fbe4882ac` |
 
-> 签名：fnOS 开发者证书。arm 包暂未构建，需要时再补。
+> 签名：fnOS 开发者证书。
 
 ## 本次更新
 
