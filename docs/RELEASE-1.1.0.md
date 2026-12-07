@@ -4,8 +4,8 @@
 
 | 平台 | 文件 | SHA256 |
 |---|---|---|
-| x86 | `shuaishuai_1.1.0_x86.fpk` | `78e9329e9a2208222435b5615a905ed64f48f10d554a4f392ec7353b425cc652` |
-| arm | `shuaishuai_1.1.0_arm.fpk` | `a2e6b3f93481e131c16a024ea352b1877beefdce1c05fb399b4a2b7fbe4882ac` |
+| x86 | `shuaishuai_1.1.0_x86.fpk` | `4807630be829ccfa62b7cadaa5cb6f0b4bc4193de17eef751bf0e80877c23c18` |
+| arm | `shuaishuai_1.1.0_arm.fpk` | `b837cc6b6a84b0570ef0e240b4a3893f582a7e25f83485abaac724726e72e356` |
 
 > 签名：fnOS 开发者证书。
 
@@ -14,7 +14,8 @@
 ### 应用中心（重点）
 - **一键安装**：卡片直接点，默认参数部署、端口冲突自动换，不用再填数据目录 / 端口 / 环境变量
 - **登录提示**：每个应用标注登录方式（默认账号密码 / 首次注册 / 无需登录）
-- **应用扩充到 27 个**（全部 Docker Hub 官方镜像）：新增 Gitea、IT-Tools、Stirling PDF、Actual Budget、RSSHub、Linkding、Changedetection、Ntfy、Gotify、Homepage、Draw.io
+- **应用中心现有 26 个**（全部 Docker Hub 官方镜像）：新增 Gitea、IT-Tools、Stirling PDF、Actual Budget、RSSHub、Linkding、Changedetection、Ntfy、Gotify、Homepage、Draw.io
+- **移除洛雪音乐服务（lxserver）**：该镜像仅发布于 GHCR，国内公共加速源已全部失效，无法可靠一键部署
 - **镜像拉取优化**：多源自动探测、失败快速收口（不再干等数分钟）、GHCR 增加南大镜像源
 - 移除「GitHub 下载安装」的 FPK 卡片，应用中心只保留可一键部署的 Docker 应用
 

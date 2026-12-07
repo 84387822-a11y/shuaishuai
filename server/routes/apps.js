@@ -79,6 +79,8 @@ const PULL_TIMEOUT = 120000;
 // 镜像站尝试用更短超时，避免一个挂掉的源把整体拖到几分钟；所有尝试共享一个总时限，超时就收口。
 const MIRROR_PULL_TIMEOUT = 60000;
 const MAX_PULL_TOTAL = 100000;
+// GHCR 官方直连是唯一可行源时，给更长的下载时间（镜像较大且国内链路慢）
+const GHCR_OFFICIAL_TIMEOUT = 240000;
 
 /**
  * 探测镜像仓库是否可达（国内常无法直连 Docker Hub / GHCR）。
@@ -169,13 +171,16 @@ function pullCandidates(image) {
   }
 
   // info.path 已包含 tag（如 librespark/libretv:latest）
-  // 国内网络下官方源经常「能连上但拉不动」，所以镜像站优先、官方最后兜底
+  // Docker Hub：镜像站优先、官方兜底；GHCR：国内镜像基本失效，官方直连反而是唯一可行源 → 官方优先
   if (info.hub) {
     for (const m of DOCKERHUB_MIRRORS) push(`${m}/${info.path}`, m, m);
+    push(image, '官方', null);
   } else if (info.ghcr) {
+    push(image, '官方', null);
     for (const m of GHCR_MIRRORS) push(`${m}/${info.path}`, m, m);
+  } else {
+    push(image, '官方', null);
   }
-  push(image, '官方', null);
   return list;
 }
 
@@ -201,43 +206,6 @@ const CATALOG = [
       { kind: 'media', container: '/music', ro: true, label: '音乐目录' },
     ],
     web: { port: 4533, path: '/' },
-  },
-  {
-    id: 'lx-music',
-    name: '洛雪音乐服务（lxserver）',
-    category: '音乐',
-    icon: '🎶',
-    color: '#fb7185',
-    desc: '洛雪音乐服务：音乐 API/Web 播放器服务端，含数据/日志/音乐/缓存目录，支持 Web 播放器登录保护',
-    repo: '',
-    image: 'ghcr.io/xcq0607/lxserver:latest',
-    fallback: '1.0',
-    container: 'lx-music',
-    ports: [{ host: 9527, container: 9527, label: 'Web' }],
-    volumes: [
-      { kind: 'data', container: '/server/data' },
-      { kind: 'data', container: '/server/logs', sub: 'logs' },
-      { kind: 'data', container: '/server/music', sub: 'music' },
-      { kind: 'data', container: '/server/cache', sub: 'cache' },
-    ],
-    env: { TZ: 'Asia/Shanghai', NODE_ENV: 'production', PORT: '9527', BIND_IP: '0.0.0.0', LOG_PATH: '/server/logs', ENABLE_WEBPLAYER_AUTH: 'true' },
-    envParams: [
-      {
-        key: 'ADMIN_PASSWORD',
-        label: '管理密码',
-        default: 'admin',
-        secret: true,
-        hint: '首次进入请改为强密码',
-      },
-      {
-        key: 'WEBPLAYER_PASSWORD',
-        label: 'Web 播放器密码',
-        default: 'admin',
-        secret: true,
-        hint: '启用 Web 播放器登录保护时使用，默认 admin，建议修改',
-      },
-    ],
-    web: { port: 9527, path: '/' },
   },
   {
     id: 'jellyfin',
@@ -729,7 +697,6 @@ const BY_ID = new Map(CATALOG.map((a) => [a.id, a]));
 /** 各应用装好后怎么登录（新手最容易卡在这里）。 */
 const LOGIN_HINTS = {
   navidrome: '首次打开创建管理员账号',
-  'lx-music': '默认 admin / admin，首次登录后请修改',
   jellyfin: '首次打开按向导创建管理员账号',
   alist: '默认 admin；初始密码见容器日志（或执行 alist admin random 重置）',
   vaultwarden: '第一个注册的账号即管理员，建议先注册',
@@ -1051,7 +1018,8 @@ async function resolveImage(bin, app, onProgress) {
       say(`⤵ ${attempt.host}: 网络不可达，跳过`);
       continue;
     }
-    const tmo = attempt.mirror ? MIRROR_PULL_TIMEOUT : PULL_TIMEOUT;
+    const isGhcrOfficial = !attempt.mirror && /^ghcr\.io\//i.test(String(attempt.ref));
+    const tmo = attempt.mirror ? MIRROR_PULL_TIMEOUT : (isGhcrOfficial ? GHCR_OFFICIAL_TIMEOUT : PULL_TIMEOUT);
     const res = await run(bin, ['pull', attempt.ref], { timeout: tmo });
     const ok = res.code === 0;
     const detail = (res.stderr || res.stdout || '').trim().split('\n').slice(-2).join(' ').slice(0, 160);
