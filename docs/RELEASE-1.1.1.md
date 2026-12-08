@@ -4,8 +4,8 @@
 
 | 平台 | 文件 | SHA256 |
 |---|---|---|
-| x86 | `shuaishuai_1.1.1_x86.fpk` | `2b59bdc04f3684aad739704b8646ebf07c581320a865f9602da72ef39f337c19` |
-| arm | `shuaishuai_1.1.1_arm.fpk` | `f69cf39d25ebc80c6566ecdef6b05cd504479d5ece0b5e504eca83f805f622da` |
+| x86 | `shuaishuai_1.1.1_x86.fpk` | `f7915b0413164633f36cc9efbe461376fdfc567cd03694844a615aae95f2583c` |
+| arm | `shuaishuai_1.1.1_arm.fpk` | `12f7110f828ec547fb873208ba04e6990f565e033dcaaf4c1ff60877b955775a` |
 
 > 签名：fnOS 开发者证书。Windows 打包，生命周期脚本的 unix 执行位由 fnOS 安装时处理；若无法启动请在 Linux/fnOS 上重打包。
 
