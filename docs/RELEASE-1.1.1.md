@@ -1,11 +1,11 @@
-# NAS助手 v1.1.1
+﻿# NAS助手 v1.1.1
 
 ## 安装包
 
 | 平台 | 文件 | SHA256 |
 |---|---|---|
-| x86 | `shuaishuai_1.1.1_x86.fpk` | `f7915b0413164633f36cc9efbe461376fdfc567cd03694844a615aae95f2583c` |
-| arm | `shuaishuai_1.1.1_arm.fpk` | `12f7110f828ec547fb873208ba04e6990f565e033dcaaf4c1ff60877b955775a` |
+| x86 | `shuaishuai_1.1.1_x86.fpk` | `40b7176788282eb32e59a01bb8744d364a5966192efbe32001a6b4e684deb4ff` |
+| arm | `shuaishuai_1.1.1_arm.fpk` | `b15a683f1650c655bf5796a3b9bbfa94a7bfb5541573086dbf20846c22ec5fa9` |
 
 > 签名：fnOS 开发者证书。Windows 打包，生命周期脚本的 unix 执行位由 fnOS 安装时处理；若无法启动请在 Linux/fnOS 上重打包。
 
