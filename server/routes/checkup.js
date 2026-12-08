@@ -88,7 +88,7 @@ async function systemItems() {
     'load', 'system', 'CPU 负载',
     ratio >= 1.5 ? 'bad' : ratio >= 0.8 ? 'warn' : 'ok',
     `1 分钟 ${l1.toFixed(2)} / 5 分钟 ${l5.toFixed(2)} / 15 分钟 ${l15.toFixed(2)}（${cores} 核）`,
-    ratio >= 1 ? '有进程长期占满 CPU，可在「服务进程」里查看占用最高的进程' : '',
+    ratio >= 1 ? '有进程长期占满 CPU，可去 Docker 页看正在跑容器的资源占用，或杀掉占用最高的进程' : '',
   ));
 
   const up = os.uptime();
@@ -188,7 +188,7 @@ async function storageItems() {
       'disk:' + mount, 'storage', `容量 ${mount}`,
       pct >= 95 ? 'bad' : pct >= 85 ? 'warn' : 'ok',
       `已用 ${pct}%（剩 ${gb(availK)} GB / 共 ${gb(sizeK)} GB）`,
-      pct >= 85 ? '空间紧张，可到「系统清理」回收日志与缓存，或「文件管理」查大文件' : '',
+      pct >= 85 ? '空间紧张，可到「系统清理」回收缓存，或用「硬盘存储 → 目录类型占用图」看大文件' : '',
       `设备 ${dev}`,
     ));
   }

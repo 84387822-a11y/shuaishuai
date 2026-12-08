@@ -14,8 +14,8 @@
 ### 应用中心（重点）
 - **一键安装**：卡片直接点，默认参数部署、端口冲突自动换，不用再填数据目录 / 端口 / 环境变量
 - **登录提示**：每个应用标注登录方式（默认账号密码 / 首次注册 / 无需登录）
-- **应用中心现有 26 个**（全部 Docker Hub 官方镜像）：新增 Gitea、IT-Tools、Stirling PDF、Actual Budget、RSSHub、Linkding、Changedetection、Ntfy、Gotify、Homepage、Draw.io
-- **移除洛雪音乐服务（lxserver）**：该镜像仅发布于 GHCR，国内公共加速源已全部失效，无法可靠一键部署
+- **应用中心现有 27 个**：新增 Gitea、IT-Tools、Stirling PDF、Actual Budget、RSSHub、Linkding、Changedetection、Ntfy、Gotify、Homepage、Draw.io
+- **洛雪音乐服务（lxserver）**：按官方 compose 重新加入（端口 9527），**默认账号 admin / 密码 password**，卡片与安装完成提示都会提醒登录后修改
 - **镜像拉取优化**：多源自动探测、失败快速收口（不再干等数分钟）、GHCR 增加南大镜像源
 - 移除「GitHub 下载安装」的 FPK 卡片，应用中心只保留可一键部署的 Docker 应用
 

@@ -22,13 +22,19 @@ const {
 const APPS_DIR = path.join(DATA_DIR, 'apps');
 const APPS_CONFIG = path.join(DATA_DIR, 'apps-config.json');
 
-/** 应用中心设置：目前只有「自定义镜像加速地址」。 */
+/** 应用中心设置：自定义加速地址 + 记住「上次成功的镜像站 / 最近失败的镜像站」。 */
 function loadAppsConfig() {
   try {
     const raw = JSON.parse(fs.readFileSync(APPS_CONFIG, 'utf8'));
-    return { mirror: typeof raw.mirror === 'string' ? raw.mirror : '' };
+    return {
+      mirror: typeof raw.mirror === 'string' ? raw.mirror : '',
+      goodMirror: typeof raw.goodMirror === 'string' ? raw.goodMirror : '',
+      badMirrors: (raw && typeof raw.badMirrors === 'object' && raw.badMirrors) ? raw.badMirrors : {},
+      // 镜像拉取顺序：0=官方优先（默认，能直连官方用官方，快）；1=镜像站优先（官方被 DNS 污染/被墙时切这个）
+      mirrorFirst: raw && (raw.mirrorFirst === 1 || raw.mirrorFirst === true) ? 1 : 0,
+    };
   } catch {
-    return { mirror: '' };
+    return { mirror: '', goodMirror: '', badMirrors: {}, mirrorFirst: 0 };
   }
 }
 
@@ -57,13 +63,13 @@ const CACHE_TTL = 6 * 60 * 60 * 1000;
 // Docker Hub 镜像站只能代理 docker.io 的镜像，ghcr.io 必须用 ghcr 专用镜像。
 // 国内镜像站（按实测可用性排序，不可达的会在拉取前被探测跳过）
 const DOCKERHUB_MIRRORS = [
+  'docker.m.daocloud.io', // 实测可用（优先）
+  'docker.1ms.run',       // 实测可用
+  'hub.rat.dev',          // 实测可用
   'docker.1panel.live',   // 1Panel
-  'hub.rat.dev',          // 耗子面板
   'docker.m.ixdev.cn',    // CNIX
   'docker-registry.nmqu.com', // 奶昔论坛
-  'docker.xuanyuan.me',  // 轩辕镜像（免费版）
-  'docker.1ms.run',
-  'docker.m.daocloud.io',
+  'docker.xuanyuan.me',   // 轩辕镜像（免费版）
   'dockerproxy.net',
 ];
 const GHCR_MIRRORS = [
@@ -73,14 +79,14 @@ const GHCR_MIRRORS = [
   'ghcr.dockerproxy.net',
   'ghcr.m.daocloud.io',
 ];
-// 大镜像（如 lxserver）解压阶段就可能超过 1 分钟，60s 会在 Download complete 之后被强杀，
-// 造成「镜像其实已下载却被判失败」。放宽到 120s。
-const PULL_TIMEOUT = 120000;
-// 镜像站尝试用更短超时，避免一个挂掉的源把整体拖到几分钟；所有尝试共享一个总时限，超时就收口。
-const MIRROR_PULL_TIMEOUT = 60000;
-const MAX_PULL_TOTAL = 100000;
+// 大镜像下载 + 解压可能要几分钟：超时过短会在 Download complete 之后把进程强杀，
+// 造成「镜像其实已下载却被判失败」（真机日志已复现）。给足时间。
+const PULL_TIMEOUT = 300000;
+const MIRROR_PULL_TIMEOUT = 180000;
+// 所有尝试共享的总时限；太短会在正常拉取完成前就收口（曾误伤真实安装）。
+const MAX_PULL_TOTAL = 600000;
 // GHCR 官方直连是唯一可行源时，给更长的下载时间（镜像较大且国内链路慢）
-const GHCR_OFFICIAL_TIMEOUT = 240000;
+const GHCR_OFFICIAL_TIMEOUT = 300000;
 
 /**
  * 探测镜像仓库是否可达（国内常无法直连 Docker Hub / GHCR）。
@@ -88,7 +94,7 @@ const GHCR_OFFICIAL_TIMEOUT = 240000;
  * 一次部署内缓存结果，避免重复探测。
  */
 const reachCache = new Map();
-function registryReachable(host, timeoutMs = 4000) {
+function registryReachable(host, timeoutMs = 2500) {
   if (reachCache.has(host)) return reachCache.get(host);
   const task = new Promise((resolve) => {
     let settled = false;
@@ -171,15 +177,13 @@ function pullCandidates(image) {
   }
 
   // info.path 已包含 tag（如 librespark/libretv:latest）
-  // Docker Hub：镜像站优先、官方兜底；GHCR：国内镜像基本失效，官方直连反而是唯一可行源 → 官方优先
+  // 官方直连优先：环境若能直连（手动 docker compose 能装都行），直接秒装；
+  // 被失效镜像站拖死是本产品最大卡点。官方失败才回镜像站兜底。
+  push(image, '官方', null);
   if (info.hub) {
     for (const m of DOCKERHUB_MIRRORS) push(`${m}/${info.path}`, m, m);
-    push(image, '官方', null);
   } else if (info.ghcr) {
-    push(image, '官方', null);
     for (const m of GHCR_MIRRORS) push(`${m}/${info.path}`, m, m);
-  } else {
-    push(image, '官方', null);
   }
   return list;
 }
@@ -206,6 +210,42 @@ const CATALOG = [
       { kind: 'media', container: '/music', ro: true, label: '音乐目录' },
     ],
     web: { port: 4533, path: '/' },
+  },
+  {
+    id: 'lx-music',
+    name: '洛雪音乐服务（lxserver）',
+    category: '音乐',
+    icon: '🎶',
+    color: '#fb7185',
+    desc: '洛雪音乐服务：音乐 API / Web 播放器服务端。镜像在 GHCR，国内需能连 ghcr.io 才能一键拉取',
+    repo: 'XCQ0607/lxserver',
+    image: 'ghcr.io/xcq0607/lxserver:latest',
+    fallback: '2.2.1',
+    container: 'lxserver',
+    ports: [{ host: 9527, container: 9527, label: 'Web' }],
+    volumes: [
+      { kind: 'data', container: '/server/data' },
+      { kind: 'data', container: '/server/cache', sub: 'cache' },
+      { kind: 'data', container: '/server/music', sub: 'music' },
+    ],
+    env: { NODE_ENV: 'production', ENABLE_WEBPLAYER_AUTH: 'true' },
+    envParams: [
+      {
+        key: 'ADMIN_PASSWORD',
+        label: '管理员密码',
+        default: 'password',
+        secret: true,
+        hint: '默认账号 admin / 密码 password，登录后请尽快修改',
+      },
+      {
+        key: 'WEBPLAYER_PASSWORD',
+        label: 'Web 播放器密码',
+        default: 'password',
+        secret: true,
+        hint: '默认密码 password，可自行修改',
+      },
+    ],
+    web: { port: 9527, path: '/' },
   },
   {
     id: 'jellyfin',
@@ -690,6 +730,37 @@ const CATALOG = [
     env: { TZ: 'Asia/Shanghai' },
     web: { port: 8580, path: '/' },
   },
+  {
+    id: 'iptv',
+    name: 'iPTV',
+    category: '影音',
+    icon: '📺',
+    color: '#2f9e44',
+    desc: '自托管 IPTV 直播源管理与分发：内置央视频、咪咕、凤凰、港澳台、省区县广电、景观、体育、B站/抖音/斗鱼等 1000+ 频道，支持 M3U/TXT/EPG 输出与自定义源',
+    repo: 'akiralereal/iptv',
+    image: 'akiralereal/iptv:latest',
+    fallback: '5.13',
+    container: 'iptv',
+    ports: [{ host: 1905, container: 1905, label: 'Web' }],
+    volumes: [
+      { kind: 'data', container: '/iptv/data' },
+    ],
+    env: { TZ: 'Asia/Shanghai', mport: '1905' },
+    envParams: [
+      {
+        key: 'mpass',
+        label: '访问密码（可选）',
+        secret: true,
+        hint: '留空则不设密码，访问 http://ip:1905/admin；设置后需用 http://ip:1905/<密码>/... 访问',
+      },
+      {
+        key: 'mhost',
+        label: '对外访问地址（可选）',
+        hint: '如 http://192.168.1.100:1905；仅反代/外网访问时填',
+      },
+    ],
+    web: { port: 1905, path: '/' },
+  },
 ];
 
 const BY_ID = new Map(CATALOG.map((a) => [a.id, a]));
@@ -697,6 +768,7 @@ const BY_ID = new Map(CATALOG.map((a) => [a.id, a]));
 /** 各应用装好后怎么登录（新手最容易卡在这里）。 */
 const LOGIN_HINTS = {
   navidrome: '首次打开创建管理员账号',
+  'lx-music': '默认账号 admin / 密码 password，登录后请修改',
   jellyfin: '首次打开按向导创建管理员账号',
   alist: '默认 admin；初始密码见容器日志（或执行 alist admin random 重置）',
   vaultwarden: '第一个注册的账号即管理员，建议先注册',
@@ -722,6 +794,7 @@ const LOGIN_HINTS = {
   gotify: '默认 admin / admin，登录后请修改',
   homepage: '无需登录',
   drawio: '无需登录',
+  iptv: '管理台 /admin：设了访问密码(mpass)则需用 http://ip:1905/<密码>/admin，否则直接进',
 };
 
 /* ------------------------------------------------------------------ */
@@ -965,7 +1038,18 @@ async function resolveImage(bin, app, onProgress) {
   const log = [];
   const startedAt = Date.now();
   const overBudget = () => Date.now() - startedAt > MAX_PULL_TOTAL;
-  const customMirror = loadAppsConfig().mirror;
+  const cfg = loadAppsConfig();
+  const customMirror = cfg.mirror;
+  const BAD_TTL = 10 * 60 * 1000;
+  const markGood = (m) => { if (m) saveAppsConfig({ goodMirror: m }); };
+  const markBad = (m) => {
+    if (!m) return;
+    try { saveAppsConfig({ badMirrors: { ...(cfg.badMirrors || {}), [m]: Date.now() } }); } catch { /* ignore */ }
+  };
+  const recentBad = (m) => {
+    const t = cfg.badMirrors && cfg.badMirrors[m];
+    return Boolean(t) && Date.now() - t < BAD_TTL;
+  };
   const say = (text) => {
     log.push(text);
     if (typeof onProgress === 'function') {
@@ -987,26 +1071,48 @@ async function resolveImage(bin, app, onProgress) {
     return { image: base, host: '本地', mirror: null, attempts: log };
   }
 
-  // 0.5) 用户自定义镜像加速地址优先：这是「不管什么网络都能装上」的兜底手段
-  if (customMirror && !overBudget()) {
-    const info = splitImage(base);
+  // 0.5) 用户自定义镜像加速地址优先（仅当它代理的仓库类型与镜像一致时）
+  const info = splitImage(base);
+  const customIsGhcr = /^ghcr[.-]/i.test(customMirror);
+  const customApplies = Boolean(customMirror) && (info.ghcr ? customIsGhcr : !customIsGhcr);
+  if (customMirror && !customApplies) {
+    say(`⤵ 自定义加速器 ${customMirror} 与 ${info.ghcr ? 'GHCR' : 'Docker Hub'} 镜像不匹配，跳过`);
+  }
+  if (customMirror && customApplies && !overBudget()) {
     const customRef = `${customMirror}/${info.path}`;
     say(`… 尝试自定义加速器 ${customMirror}`);
     if (await registryReachable(customMirror)) {
       const res = await run(bin, ['pull', customRef], { timeout: MIRROR_PULL_TIMEOUT });
       if (res.code === 0) {
+        markGood(customMirror);
         say(`✓ 自定义加速器: 成功`);
         return { image: customRef, host: '自定义加速', mirror: customMirror, attempts: log };
       }
       const detail = (res.stderr || res.stdout || '').trim().split('\n').slice(-2).join(' ').slice(0, 160);
       say(`✗ 自定义加速器: ${detail}, ${res.code}`);
+      // 退出码非 0 但镜像层其实已下载完成（下载后解压超时被杀）→ 认本地镜像，别误判失败
+      if (await hasLocal(customRef)) {
+        markGood(customMirror);
+        say(`↻ 自定义加速器: 退出码 ${res.code}，但镜像已在本地，按成功处理`);
+        return { image: customRef, host: '自定义加速', mirror: customMirror, attempts: log };
+      }
+      markBad(customMirror);
     } else {
       say('⤵ 自定义加速器: 网络不可达，跳过');
     }
   }
 
-  // 1) 镜像站 → 官方（按仓库类型选对应镜像站）
-  for (const attempt of pullCandidates(base)) {
+  // 1) 候选排序：按「拉取顺序」模式决定官方/镜像站谁优先
+  const candidates = pullCandidates(base)
+    .filter((a) => !(a.mirror && recentBad(a.mirror)))
+    .sort((a, b) => {
+      // mirrorFirst=1：镜像站优先（记过好用的 0、其它镜像站 1、官方 2）；否则官方优先
+      const score = (x) => (x.mirror
+        ? (cfg.mirrorFirst ? (x.mirror === cfg.goodMirror ? 0 : 1) : (x.mirror === cfg.goodMirror ? 1 : 2))
+        : (cfg.mirrorFirst ? 2 : 0));
+      return score(a) - score(b);
+    });
+  for (const attempt of candidates) {
     if (overBudget()) {
       say('⏱ 总时长已超限，停止继续尝试');
       break;
@@ -1014,7 +1120,9 @@ async function resolveImage(bin, app, onProgress) {
     // 先探网络：官方源被墙、或镜像站已挂时直接跳过，不浪费一个完整超时
     const host = registryHostOf(attempt.ref);
     say(`… 尝试 ${attempt.host}（${host}）`);
-    if (!(await registryReachable(host))) {
+    // 官方源不做预探测：docker daemon 的 registry-mirrors 可能正好能通，
+    // 而 DNS 污染会让本进程探测 docker.io / ghcr.io 失败、误跳过本可成功的官方名。
+    if (attempt.mirror && !(await registryReachable(host))) {
       say(`⤵ ${attempt.host}: 网络不可达，跳过`);
       continue;
     }
@@ -1025,13 +1133,16 @@ async function resolveImage(bin, app, onProgress) {
     const detail = (res.stderr || res.stdout || '').trim().split('\n').slice(-2).join(' ').slice(0, 160);
     say(`${ok ? '✓' : '✗'} ${attempt.host}: ${ok ? '成功' : detail}, ${res.code}`);
     if (ok) {
+      markGood(attempt.mirror);
       return { image: attempt.ref, host: attempt.host, mirror: attempt.mirror, attempts: log };
     }
     // 退出码非 0 但镜像其实已经下载完成（常见于解压阶段超时）
     if (await hasLocal(attempt.ref)) {
       say(`↻ ${attempt.host}: 退出码 ${res.code}，但镜像已在本地，按成功处理`);
+      markGood(attempt.mirror);
       return { image: attempt.ref, host: attempt.host, mirror: attempt.mirror, attempts: log };
     }
+    markBad(attempt.mirror);
   }
 
   // 2) 全部失败：仍返回官方引用，让 compose up 用本地缓存再试一次
@@ -1396,8 +1507,11 @@ function appsSettings() {
 }
 
 function saveAppsSettings(ctx) {
-  const mirror = normalizeMirror(ctx.body && ctx.body.mirror);
-  const next = saveAppsConfig({ mirror });
+  const { mirror, mirrorFirst } = loadAppsConfig();
+  const next = saveAppsConfig({
+    mirror: normalizeMirror(ctx.body && ctx.body.mirror),
+    mirrorFirst: (ctx.body && (ctx.body.mirrorFirst === 1 || ctx.body.mirrorFirst === '1' || ctx.body.mirrorFirst === true)) ? 1 : 0,
+  });
   return { ok: true, ...next };
 }
 

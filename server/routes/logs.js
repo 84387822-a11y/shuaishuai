@@ -89,7 +89,7 @@ function save(ctx) {
   return {
     saved: target,
     size: st.size,
-    hint: '日志已另存到 NAS 授权目录，可在文件管理中查看。',
+    hint: '日志已另存到 NAS 授权目录（/vol* 可直接打开查看）。',
   };
 }
 

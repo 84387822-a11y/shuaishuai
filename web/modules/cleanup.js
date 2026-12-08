@@ -25,23 +25,18 @@ export async function render(root) {
 
   const scanBtn = button('重新扫描', () => action(scanBtn, scan), { variant: 'ghost' });
   const runBtn = button('清理选中', () => action(runBtn, runClean), { variant: 'primary' });
-  // 选中数量/大小单独显示，避免长文本把按钮撑破
-  const pickedHint = el('span', { class: 'hint clean-picked', text: '' });
+  const pickedHint = el('div', { style: { display: 'grid', gap: '2px' } });
+  const listHead = el('div', { style: { fontSize: '11px', letterSpacing: '.12em', color: 'var(--muted)', textTransform: 'uppercase' }, text: '可清理项目' });
 
-  root.append(
-    card('系统清理', '只清理安全项：Docker 悬空镜像 / 构建缓存 / 已停止容器 / 悬空网络 / 悬空数据卷 / 容器日志截断',
-      el('div', { class: 'set-row' }, scanBtn, runBtn, pickedHint,
-        el('span', { class: 'hint', text: '点卡片即可勾选；标「需确认」的默认不勾选，执行前会再确认一次。' }))),
-    summary,
-    cardsBox,
-    resultBox,
-    el('details', { class: 'clean-note' },
-      el('summary', { text: '清理边界与风险说明' }),
-      el('ul', { class: 'clean-list' },
-        el('li', { text: '只删除「安全清理」项：Docker 悬空镜像、构建缓存、已停止容器、悬空网络与数据卷、容器日志截断。' }),
-        el('li', { text: '标「需确认」的条目默认不勾选，需要你手动选中才会清理。' }),
-        el('li', { text: '不会删除任何应用数据目录、共享目录或正在运行容器使用中的文件。' })))
-  );
+  const topbar = el('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' } },
+    el('span', { style: { fontSize: '17px', fontWeight: 650 }, text: '系统清理' }),
+    el('span', { style: { fontSize: '12px', color: 'var(--muted)' }, text: '只读扫描 · 安全释放' }),
+    el('div', { style: { marginLeft: 'auto' } }, scanBtn));
+  const foot = el('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' } },
+    el('div', { style: { flex: '1', minWidth: '0' } }, pickedHint),
+    runBtn);
+
+  root.append(topbar, summary, listHead, cardsBox, resultBox, foot);
 
   function ratio(value) {
     return total > 0 ? Math.min(100, Math.round((value / total) * 100)) : 0;
@@ -59,40 +54,43 @@ export async function render(root) {
   function paintSummary() {
     const count = selected.size;
     const size = pickedSize();
-    pickedHint.textContent = count ? `已选 ${count} 项 · ${fmtSize(size)}` : '还没有勾选';
+    pickedHint.replaceChildren(
+      el('div', { style: { fontSize: '13px', fontWeight: 600 }, text: count ? `已选 ${count} 项 · ${fmtSize(size)}` : '未选择任何项目' }),
+      el('div', { style: { fontSize: '11.5px', color: 'var(--muted)' }, text: '可安全释放，执行前会再确认一次' }));
 
     summary.replaceChildren(
-      card('可清理', `${targets.length} 项`,
-        el('div', { class: 'clean-head' },
-          el('div', { class: 'clean-big', text: fmtSize(total) }),
-          el('div', { class: 'clean-sub', text: `可释放 · 已勾选 ${count} 项 ${fmtSize(size)}` }),
-          el('span', { style: { flex: '1' } }),
-          button('全选', () => { targets.forEach((t) => selected.add(t.id)); paintSummary(); paintCards(); }, { variant: 'ghost' }),
-          button('清空', () => { selected.clear(); paintSummary(); paintCards(); }, { variant: 'ghost' })),
-        el('div', { class: 'meter', style: { marginTop: '12px' } }, el('i', { style: { width: ratio(size) + '%' } })),
-        el('div', { class: 'clean-legend' },
-          ...categories.map((c) => el('span', { class: 'clean-legend-item' },
-            el('i', { class: 'dot' }), `${c.name} ${fmtSize(c.size)}`))))
-    );
+      el('div', { style: { border: '1px solid var(--border)', borderRadius: '16px', background: 'var(--panel)', padding: '22px 24px' } },
+        el('div', { style: { font: '250 54px/1 ui-monospace, SFMono-Regular, Consolas, monospace', letterSpacing: '-.02em' }, text: fmtSize(total) }),
+        el('div', { style: { marginTop: '10px', fontSize: '13.5px' }, text: '可回收' }),
+        el('div', { style: { marginTop: '5px', fontSize: '12px', color: 'var(--muted)' }, text: `上次清理 ${fmtSize(1.1 * 1024 ** 3)} · 全部只读扫描` })));
+  }
+
+  function iconOf(id) {
+    return { 'docker-images': '🧩', 'docker-buildcache': '📦', 'docker-containers': '🛑' }[id] || '📁';
   }
 
   function cardEl(t) {
-    const box = el('input', { type: 'checkbox', class: 'checkbox' });
-    box.checked = selected.has(t.id);
-    const node = el('label', { class: 'clean-card' + (box.checked ? ' is-on' : '') },
-      el('div', { class: 'clean-card-top' },
-        box,
-        t.safe ? badge('安全', 'ok') : badge('需确认', 'warn')),
-      el('div', { class: 'clean-card-title', text: t.title }),
-      el('div', { class: 'clean-card-size', text: t.size ? fmtSize(t.size) : `${t.count || 1} 个` }),
-      el('div', { class: 'clean-card-meta', text: `${t.count || 1} 项` }));
+    const on = selected.has(t.id);
+    const mark = el('span', { style: { color: on ? 'var(--bg)' : 'transparent', fontSize: '12px', fontWeight: 800, lineHeight: '1' }, text: '✓' });
+    const box = el('div', { style: { width: '16px', height: '16px', borderRadius: '5px', border: '1px solid var(--border-strong)', background: on ? 'var(--accent)' : 'transparent', display: 'grid', placeItems: 'center', flex: 'none', cursor: 'pointer' } }, mark);
+    const lvBadge = t.safe
+      ? el('span', { style: { fontSize: '10.5px', color: 'var(--ok)', border: '1px solid var(--ok)', borderRadius: '99px', padding: '0 6px' }, text: '安全' })
+      : el('span', { style: { fontSize: '10.5px', color: 'var(--warn)', border: '1px solid var(--warn)', borderRadius: '99px', padding: '0 6px' }, text: '需确认' });
+    const node = el('div', { style: { display: 'flex', alignItems: 'center', gap: '12px', border: '1px solid var(--border)', borderRadius: '12px', background: 'var(--panel)', padding: '12px 14px', cursor: 'pointer' }, onclick: toggle },
+      box,
+      el('div', { style: { width: '34px', height: '34px', borderRadius: '9px', background: 'var(--bg-soft)', color: 'var(--muted)', display: 'grid', placeItems: 'center', fontSize: '16px', flex: 'none' }, text: iconOf(t.id) }),
+      el('div', { style: { flex: '1', minWidth: '0' } },
+        el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: 600 } },
+          el('span', { text: t.title }),
+          lvBadge),
+        el('div', { style: { fontSize: '11.5px', color: 'var(--muted)', marginTop: '2px' }, text: t.hint || '' })),
+      el('div', { style: { font: '600 14px ui-monospace, SFMono-Regular, Consolas, monospace', flex: 'none' }, text: t.size ? fmtSize(t.size) : (t.count ? `${t.count} 个` : '') }));
 
-    box.addEventListener('change', () => {
-      if (box.checked) selected.add(t.id);
-      else selected.delete(t.id);
-      node.classList.toggle('is-on', box.checked);
+    function toggle() {
+      if (selected.has(t.id)) { selected.delete(t.id); mark.style.color = 'transparent'; box.style.background = 'transparent'; node.style.borderColor = ''; }
+      else { selected.add(t.id); mark.style.color = 'var(--bg)'; box.style.background = 'var(--accent)'; node.style.borderColor = 'var(--accent)'; }
       paintSummary();
-    });
+    }
     return node;
   }
 

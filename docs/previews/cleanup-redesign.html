@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>系统清理 · 重设计（效果图）</title>
+<style>
+  :root{
+    --bg-h:#0a0d12; --sf-h:#11151d; --st-h:#171c27;
+    --tx-h:#eceef2; --mt-h:#7b8290; --li-h:rgba(255,255,255,.09); --li2-h:rgba(255,255,255,.16);
+    --ac-h:#7ba9f0; --ok-h:#3fb68b; --wa-h:#c99a3c; --da-h:#e5544c;
+    --bg-l:#f7f8f9; --sf-l:#ffffff; --st-l:#eef0f3;
+    --tx-l:#171a1f; --mt-l:#7a808c; --li-l:#e6e9ee; --li2-l:#d3d8df;
+    --ac-l:#2b6ed7; --ok-l:#12805c; --wa-l:#a5770a; --da-l:#c53030;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:-apple-system,"SF Pro Text","Inter","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html[data-theme="dark"]{--bg:var(--bg-h);--sf:var(--sf-h);--st:var(--st-h);--tx:var(--tx-h);--mt:var(--mt-h);--li:var(--li-h);--li2:var(--li2-h);--ac:var(--ac-h);--ok:var(--ok-h);--wa:var(--wa-h);--da:var(--da-h)}
+  html[data-theme="light"]{--bg:var(--bg-l);--sf:var(--sf-l);--st:var(--st-l);--tx:var(--tx-l);--mt:var(--mt-l);--li:var(--li-l);--li2:var(--li2-l);--ac:var(--ac-l);--ok:var(--ok-l);--wa:var(--wa-l);--da:var(--da-l)}
+  body{font:400 13.5px/1.5 var(--sans);background:var(--bg);color:var(--tx);padding:26px;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:680px;margin:0 auto;display:grid;gap:18px}
+  .topbar{display:flex;align-items:center;gap:12px}
+  .topbar h1{font-size:17px;font-weight:650}
+  .topbar .r{margin-left:auto;display:flex;gap:8px}
+  .bt{font:600 12.5px var(--sans);border-radius:8px;padding:8px 14px;cursor:pointer;border:1px solid var(--li2);background:transparent;color:var(--tx)}
+  .bt.ac{background:var(--ac);border-color:var(--ac);color:var(--bg)}
+  .sub{font-size:12px;color:var(--mt)}
+
+  .focus{border:1px solid var(--li);border-radius:14px;background:var(--sf);padding:20px 22px}
+  .num{font:250 54px/1 var(--mono);letter-spacing:-.02em}
+  .num .u{font:400 14px var(--sans);color:var(--mt);letter-spacing:0;margin-left:3px}
+  .state{margin-top:10px;font-size:13.5px}
+  .state .e{color:var(--ok);font-weight:600}
+  .meta{margin-top:5px;font-size:12px;color:var(--mt)}
+
+  .list{display:grid;gap:8px}
+  .lbl{font-size:11px;letter-spacing:.12em;color:var(--mt);text-transform:uppercase}
+  .row{display:flex;align-items:center;gap:12px;border:1px solid var(--li);border-radius:11px;background:var(--sf);padding:12px 14px;cursor:pointer}
+  .cb{width:16px;height:16px;border-radius:4px;border:1px solid var(--li2);flex:none;position:relative}
+  .cb.on{background:var(--ac);border-color:var(--ac)}
+  .cb.on::after{content:'';position:absolute;left:5px;top:2px;width:4px;height:8px;border:solid var(--bg);border-width:0 2px 2px 0;transform:rotate(45deg)}
+  .row .ic{width:34px;height:34px;border-radius:8px;background:var(--st);color:var(--mt);display:grid;place-items:center;font-size:16px;flex:none}
+  .row .m{flex:1;min-width:0}
+  .row .m .t{font-size:13.5px;font-weight:600;display:flex;align-items:center;gap:8px}
+  .row .m .s{font-size:11.5px;color:var(--mt);margin-top:2px}
+  .row .sz{font:600 14px var(--mono);flex:none}
+  .st{font-size:10.5px;padding:1px 7px;border-radius:99px;flex:none}
+  .st.ok{color:var(--ok);border:1px solid var(--ok)}
+  .st.wa{color:var(--wa);border:1px solid var(--wa)}
+
+  .foot{display:flex;align-items:center;gap:12px;border:1px solid var(--li);border-radius:11px;background:var(--sf);padding:12px 14px}
+  .foot .info{flex:1;min-width:0}
+  .foot .info .a{font-weight:600;font-size:13px}
+  .foot .info .b{font-size:11.5px;color:var(--mt)}
+
+  .preview{position:fixed;right:12px;top:12px;font-size:11px;color:var(--mt);border:1px dashed var(--li2);padding:3px 8px;border-radius:8px;background:var(--bg);z-index:6}
+  #toggle{position:fixed;right:12px;top:44px;z-index:6;font:600 12px var(--sans);background:var(--sf);color:var(--tx);border:1px solid var(--li2);padding:5px 12px;border-radius:8px;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="preview">效果图 · 系统清理重设计</div>
+<button id="toggle" type="button">夜</button>
+<div class="wrap">
+  <div class="topbar">
+    <h1>系统清理</h1>
+    <div class="r"><button class="bt" type="button">重新扫描</button></div>
+  </div>
+
+  <div class="focus">
+    <div class="num">317.3<span class="u">MB</span></div>
+    <div class="state">可回收 <span class="e">· 干净</span></div>
+    <div class="meta">上次清理 1.1 GB · 只读扫描，全部可安全清理</div>
+  </div>
+
+  <div class="list">
+    <div class="lbl">可清理项目</div>
+    <div class="row">
+      <div class="cb on"></div>
+      <div class="ic">🧩</div>
+      <div class="m"><div class="t">未使用镜像 <span class="st ok">安全</span></div><div class="s">docker image prune -a</div></div>
+      <div class="sz">1.8GB</div>
+    </div>
+    <div class="row">
+      <div class="cb on"></div>
+      <div class="ic">📦</div>
+      <div class="m"><div class="t">Docker 构建缓存 <span class="st ok">安全</span></div><div class="s">docker builder prune -f</div></div>
+      <div class="sz">0.9GB</div>
+    </div>
+    <div class="row">
+      <div class="cb"></div>
+      <div class="ic">🛑</div>
+      <div class="m"><div class="t">已停止容器 <span class="st wa">需确认</span></div><div class="s">docker container prune -f</div></div>
+      <div class="sz">0.5GB</div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <div class="info">
+      <div class="a">已选 2 项 · 约 2.7 GB</div>
+      <div class="b">可安全释放，执行前会再确认一次</div>
+    </div>
+    <button class="bt ac" type="button">清理选中</button>
+  </div>
+</div>
+<script>
+(function(){
+  var q=new URLSearchParams(location.search),t=q.get('theme')||localStorage.getItem('prev-theme')||(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');
+  document.documentElement.dataset.theme=t;
+  var b=document.getElementById('toggle');
+  function s(){b.dataset.cur=document.documentElement.dataset.theme==='light'?'light':'dark';b.textContent=b.dataset.cur==='light'?'白':'夜';}
+  b.addEventListener('click',function(){document.documentElement.dataset.theme=b.dataset.cur==='light'?'dark':'light';localStorage.setItem('prev-theme',document.documentElement.dataset.theme);s();});s();
+})();
+</script>
+</body>
+</html>

@@ -127,7 +127,7 @@ function restart() {
 /**
  * 手动补加一个扫描根目录。
  * fnOS 的 TRIM_DATA_ACCESSIBLE_PATHS 偶尔不会传到应用进程，这时让用户
- * 把文件管理里的真实路径填进来；OS 层 ACL 仍然决定应用能不能读。
+ * 直接填完整绝对路径（如 /vol2/.../影音库）；OS 层 ACL 仍然决定应用能不能读。
  */
 function addRootRoute(ctx) {
   const input = str(ctx.body.path, '路径', { max: 1024 });
@@ -139,7 +139,7 @@ function addRootRoute(ctx) {
   try {
     real = fs.realpathSync(input);
   } catch {
-    throw new HttpError(400, '路径不存在，请从文件管理地址栏复制完整路径');
+    throw new HttpError(400, '路径不存在，请填完整绝对路径，例如 /vol2/1000/影音库');
   }
 
   let stat;

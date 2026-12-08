@@ -59,7 +59,7 @@ export async function render(root) {
 
     const repairable = items.filter((it) => it.category === 'docker' && it.level !== 'ok');
 
-    out.replaceChildren(
+    const nodes = [
       el('div', { class: 'check-top' },
         el('div', { class: 'score-donut', style: { background: `conic-gradient(${segs.join(',')})` } },
           el('div', { class: 'sd-inner' },
@@ -84,8 +84,9 @@ export async function render(root) {
               el('div', { class: 'check-rows' }, ...nonOk.map(problemRow))))
         : note('没有需要处理的问题，状态良好。', 'ok'),
 
-      (okItems.length && filter === 'all') ? okFold(okItems) : null
-    );
+      (okItems.length && filter === 'all') ? okFold(okItems) : null,
+    ].filter(Boolean);
+    out.replaceChildren(...nodes);
   }
 
   function repairBar(n) {

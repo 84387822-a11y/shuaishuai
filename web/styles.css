@@ -2633,6 +2633,7 @@ body { background: var(--bg); color: var(--text); }
 .meter-fill { display: block; height: 100%; border-radius: 99px; }
 
 /* ---------------- 致谢滚动字幕 ---------------- */
+/* 本次版本致谢：单排滚动字幕 */
 .ticker {
   position: relative; overflow: hidden;
   padding: 11px 14px; border-radius: 12px;
@@ -2643,7 +2644,7 @@ body { background: var(--bg); color: var(--text); }
 .ticker-track {
   display: inline-flex; gap: 40px; align-items: center;
   will-change: transform;
-  animation: ticker-scroll 28s linear infinite;
+  animation: ticker-scroll 22s linear infinite;
 }
 .ticker-track.paused { animation-play-state: paused; }
 .ticker-item {
@@ -2654,6 +2655,26 @@ body { background: var(--bg); color: var(--text); }
   from { transform: translateX(0); }
   to { transform: translateX(-50%); }
 }
+[data-theme="light"] .ticker {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 7%, transparent), transparent 60%), var(--panel-2);
+}
+
+/* 历史致谢名单：三列网格静态展示 */
+.thanks-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 8%, transparent), transparent 60%), var(--panel-2);
+}
+.thanks-item {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12.5px; color: var(--text-2);
+  padding: 6px 4px;
+}
+.thanks-item .thanks-heart { color: var(--accent); flex: none; }
 
 /* ---------------- 留言板 ---------------- */
 .board-item {
@@ -2667,5 +2688,42 @@ body { background: var(--bg); color: var(--text); }
 .board-text { margin: 0; font-size: 12px; color: var(--text-2); line-height: 1.65; word-break: break-word; }
 .board-list { display: grid; gap: 8px; margin-top: 14px; }
 .board-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-[data-theme="light"] .ticker { background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 7%, transparent), transparent 60%), var(--panel-2); }
 [data-theme="light"] .board-item { background: #fff; }
+
+/* ===== 侧栏导航重构（降低模板感） ===== */
+.nav { gap: 2px; }
+.nav-group:not(.nav-group-btn) {
+  padding: 18px 12px 6px;
+  font-size: 10px;
+  letter-spacing: .16em;
+  color: var(--muted);
+  text-transform: uppercase;
+  opacity: 1;
+}
+.nav-group:not(.nav-group-btn):first-child { padding-top: 6px; }
+.nav-item {
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.nav-item:hover { background: var(--line-2, rgba(255, 255, 255, .05)); color: var(--text); }
+.nav-item.active {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: none;
+}
+.nav-item.active::before {
+  left: -8px;
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: none;
+}
+.nav-icon { opacity: .72; }
+.nav-item.active .nav-icon { opacity: 1; color: var(--accent); }
+.nav-tag { display: none !important; }

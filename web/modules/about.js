@@ -10,21 +10,29 @@ const QQ = '1129803707';
 const TYPE_LABEL = { bug: 'BUG', suggestion: '建议', other: '其它' };
 const TYPE_ICON = { bug: '🐞', suggestion: '💡', other: '💬' };
 
-/**
- * 致谢滚动字幕里出现的名字（手动维护）。
- * 每次发版在末尾追加一个昵称即可，例如加到数组末尾：
- *   '新朋友昵称',
+/*
+ * 致谢名单（手动维护）。分两份：
+ *  - THANKS_CURRENT：本次版本新增致谢（顶部单排滚动）
+ *  - THANKS_HISTORY：历史版本已致谢（下方三列静态网格）
+ * 每次发版：把本次名单的人并入历史名单，再往 THANKS_CURRENT 填本次新增。
+ * 只要名字在任一份里，界面上就一定能看到（滚动区 + 历史网格都会展示）。
  */
-const THANKS_LIST = [
+// 本次版本致谢（滚动）
+const THANKS_CURRENT = [
+  'yxpy1008',
   '🧊Cold blood🧊',
+  '熬夜修仙',
+];
+// 历史致谢（网格）：此前版本已致谢（上一版本次名单并入这里）
+const THANKS_HISTORY = [
+  'fnOS -N100',
+  '小韭',
   '指南针-',
   '老胖超',
   '定',
   '网上飘',
   'lxl',
   '渐行渐远',
-  'fnOS -N100',
-  '小韭',
 ];
 
 function greeting() {
@@ -99,33 +107,41 @@ export async function render(root) {
     note('免责声明：本工具仅提供本地运维辅助，所有操作由你自行发起并承担结果；执行清理、停止服务等操作前请确认影响范围，作者不对误操作造成的数据丢失或服务中断负责。第三方应用与镜像的版权归各自作者所有。', 'warn')
   );
 
-  /* ---------------- 致谢滚动字幕（名单手动维护） ---------------- */
+  /* ---------------- 致谢名单：本次滚动 + 历史网格（任一名单的人都可见） ---------------- */
   function thanksTicker() {
-    const viewport = el('div', { class: 'ticker' });
-    const track = el('div', { class: 'ticker-track' });
-    viewport.appendChild(track);
-
-    function build() {
-      // THANKS_LIST 支持两种写法：'昵称' 或 { name, why }（why 可选）
-      const items = THANKS_LIST.map((x) => {
-        const name = typeof x === 'string' ? x : (x && x.name);
-        const why = (typeof x === 'object' && x && x.why) || '一直以来的支持';
-        return el('span', { class: 'ticker-item', text: `感谢 ${name} ♥ ${why}` });
-      });
-      items.push(el('span', { class: 'ticker-item', text: '感谢每一位贡献者，让 NAS助手 越来越好 ♥' }));
-      // 复制两份实现无缝循环
-      track.replaceChildren(...items, ...items);
+    function item(x) {
+      const name = typeof x === 'string' ? x : (x && x.name);
+      const why = (typeof x === 'object' && x && x.why) || '一直以来的支持';
+      return { name, why };
     }
-    build();
 
-    // 点字幕暂停/继续
-    viewport.addEventListener('click', () => track.classList.toggle('paused'));
+    // 本次版本新增：单排滚动
+    const curItems = THANKS_CURRENT.map(item);
+    const track = el('div', { class: 'ticker-track' },
+      ...curItems.flatMap((t) => [el('span', { class: 'ticker-item', text: `感谢 ${t.name} ♥ ${t.why}` }), el('span', { class: 'ticker-item', text: ' · ' })]),
+      // 复制一份做无缝循环
+      ...curItems.map((t) => el('span', { class: 'ticker-item', text: `感谢 ${t.name} ♥ ${t.why}` })));
+    const ticker = el('div', { class: 'ticker' }, track);
+    ticker.addEventListener('click', () => track.classList.toggle('paused')); // 点字幕暂停/继续
+
+    // 历史版本：三列静态网格
+    const grid = el('div', { class: 'thanks-grid' });
+    grid.replaceChildren(...THANKS_HISTORY.map((x) => {
+      const { name, why } = item(x);
+      return el('div', { class: 'thanks-item' },
+        el('span', { class: 'thanks-heart', text: '♥' }),
+        el('span', { text: name }),
+        el('span', { class: 'hint', style: { marginLeft: '4px' }, text: why }));
+    }));
 
     return el('section', { class: 'card' },
       el('div', { class: 'card-head' },
         el('h3', { text: '致谢' }),
-        el('p', { class: 'card-desc', text: '感谢提交 BUG 与提出意见建议的朋友。点字幕可暂停；名单由每次发版手动维护。' })),
-      viewport);
+        el('p', { class: 'card-desc', text: '感谢提交 BUG 与提出意见建议的朋友。本次名单单排滚动、历史名单网格展示；名单由每次发版手动维护。' })),
+      el('div', { class: 'clean-list-title', text: '本次版本新增', style: { marginBottom: '8px' } }),
+      ticker,
+      el('div', { class: 'clean-list-title', text: '历史致谢', style: { margin: '16px 0 8px' } }),
+      grid);
   }
 
   function versionCard() {

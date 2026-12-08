@@ -45,8 +45,54 @@ function versionLabel(app) {
 /* 卡片                                                                */
 /* ------------------------------------------------------------------ */
 
+/** 右下角常驻安装进度面板：阶段、已用时、镜像源尝试记录，完成给「打开」。 */
+function openDeployProgress(app) {
+  const box = el('div', {
+    style: {
+      position: 'fixed', right: '18px', bottom: '18px', width: '360px', maxWidth: '92vw', zIndex: '60',
+      background: 'var(--panel-solid, #fff)', border: '1px solid var(--border-strong)',
+      borderRadius: '12px', padding: '12px 14px', boxShadow: '0 10px 30px rgba(0,0,0,.28)',
+      display: 'grid', gap: '8px',
+    },
+  });
+  const title = el('div', { style: { fontWeight: 700, fontSize: '13px' }, text: `${app.name} · 安装中` });
+  const line = el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', color: 'var(--muted)' }, });
+  const detail = el('div', { style: { font: '11.5px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace', color: 'var(--muted)', whiteSpace: 'pre-wrap', maxHeight: '110px', overflow: 'auto' } });
+  const actions = el('div', { style: { display: 'flex', gap: '8px', justifyContent: 'flex-end', alignItems: 'center' } });
+  const closeBtn = el('button', { class: 'btn btn-ghost', type: 'button', text: '收起', onclick: () => box.remove() });
+  actions.appendChild(closeBtn);
+  box.append(title, line, detail, actions);
+  document.body.appendChild(box);
+  const t0 = Date.now();
+
+  return {
+    update(s) {
+      const secs = Math.round((s.elapsed || (Date.now() - t0)) / 1000);
+      const phase = ({ pull: '正在拉取镜像', up: '正在启动容器', done: '部署完成', error: '部署失败' })[s.phase] || '处理中';
+      line.replaceChildren(spinner(`${phase}…`), el('span', { style: { fontSize: '11.5px' }, text: `已用时 ${secs} 秒` }));
+      const attempts = (s.attempts || []).slice(-4).join('\n');
+      detail.textContent = (s.step ? `当前：${s.step}\n` : '') + attempts;
+      detail.scrollTop = detail.scrollHeight;
+    },
+    done(r) {
+      title.textContent = `${app.name} · 安装成功`;
+      line.replaceChildren(el('span', { style: { color: 'var(--ok, #2e7d32)' }, text: '容器已启动' }));
+      detail.textContent = r && r.imageHost ? `镜像来源：${r.imageHost}${r.imageHost === '本地' ? '（本机已有）' : ''}` : '';
+      if (r && r.url) {
+        actions.insertBefore(el('a', { class: 'btn btn-primary', href: r.url, target: '_blank', rel: 'noopener', text: '打开' }), closeBtn);
+      }
+    },
+    error(msg, detailText) {
+      title.textContent = `${app.name} · 安装失败`;
+      line.replaceChildren(el('span', { style: { color: 'var(--danger, #c62828)' }, text: msg || '失败' }));
+      detail.textContent = detailText || '';
+    },
+  };
+}
+
 /** 一键安装：不弹窗、不填参数，全用默认值直接后台部署；端口被占用自动换建议端口。 */
 async function quickInstall(app, btn) {
+  const panel = openDeployProgress(app);
   toast(`正在安装 ${app.name}…`, 'info');
   let res;
   try {
@@ -56,10 +102,12 @@ async function quickInstall(app, btn) {
       res = await api('/api/apps/deploy', { id: app.id, port: res.suggestion }, { timeout: 30 * 1000 });
     }
   } catch (err) {
+    panel.error('无法开始安装：' + (err.message || err));
     toast('安装失败：' + (err.message || err), 'error');
     return;
   }
   if (!res || res.started === false) {
+    panel.error(res && res.message ? res.message : '无法开始安装，请到「配置」里看看');
     toast(res && res.message ? res.message : '无法开始安装，请到「配置」里看看', 'warn');
     return;
   }
@@ -73,17 +121,21 @@ async function quickInstall(app, btn) {
     } catch {
       continue;
     }
-    if (!s.found) { toast('安装任务丢失，请重试', 'error'); return; }
+    if (!s.found) { panel.error('安装任务丢失，请重试'); toast('安装任务丢失，请重试', 'error'); return; }
+    panel.update(s);
     if (s.phase === 'done') {
+      panel.done(s.result || {});
       toast(`${app.name} 安装成功${app.loginHint ? ' · ' + app.loginHint : ''}`, 'ok');
       window.dispatchEvent(new CustomEvent('apps:refresh'));
       return;
     }
     if (s.phase === 'error') {
-      toast('安装失败：' + (s.error || '未知原因') + '（可在「配置」查看详情）', 'error');
+      panel.error(s.error || '部署失败', s.detail || '');
+      toast('安装失败：' + (s.error || '未知原因') + '（进度面板里有详情）', 'error');
       return;
     }
   }
+  panel.error('安装超时，可稍后在 Docker 页确认或重试');
   toast('安装超时，可稍后在 Docker 页确认或重试', 'warn');
 }
 
@@ -251,16 +303,16 @@ function openDeploy(app) {
 
       // 端口被占用：直接给建议端口，一键换端口后重新部署
       if (!res.started && res.portBusy) {
-        statusBox.replaceChildren(
-          note(res.message, 'warn'),
-          res.suggestion
-            ? el('div', { class: 'form-actions' },
-                button(`改用端口 ${res.suggestion}`, () => {
-                  if (portInput) portInput.value = String(res.suggestion);
-                  statusBox.replaceChildren();
-                  deployBtn.click();
-                }, { variant: 'primary' }))
-            : null);
+        const kids = [note(res.message, 'warn')];
+        if (res.suggestion) {
+          kids.push(el('div', { class: 'form-actions' },
+            button(`改用端口 ${res.suggestion}`, () => {
+              if (portInput) portInput.value = String(res.suggestion);
+              statusBox.replaceChildren();
+              deployBtn.click();
+            }, { variant: 'primary' })));
+        }
+        statusBox.replaceChildren(...kids);
         return;
       }
       if (!res.started && res.lowDisk) {
@@ -366,13 +418,18 @@ function openDeploy(app) {
 
   // 自定义镜像加速地址：某些网络下内置加速源都不可用时的兜底
   const mirrorInput = input({ value: '', placeholder: '可选，填你自己的可用加速地址' });
+  // 拉取顺序：官方优先（默认） / 镜像站优先（官方被 DNS 污染或连不上时切这个）
+  const pullOrder = el('select', { style: { flex: '1', minWidth: '200px', background: 'var(--bg-soft)', border: '1px solid var(--border-strong)', color: 'var(--text)', padding: '8px 10px', borderRadius: '10px', fontSize: '12.5px' } },
+    el('option', { value: '0', text: '官方直连优先（默认，能直连官方最快）' }),
+    el('option', { value: '1', text: '镜像站优先（官方被墙/污染时用，切到这）' }));
   const saveMirrorBtn = button('保存', () => action(saveMirrorBtn, async () => {
-    const res = await api('/api/apps/settings', { mirror: String(mirrorInput.value || '').trim() });
+    const res = await api('/api/apps/settings', { mirror: String(mirrorInput.value || '').trim(), mirrorFirst: Number(pullOrder.value) });
     mirrorInput.value = res.mirror || '';
+    pullOrder.value = String(res.mirrorFirst ? 1 : 0);
     toast(res.mirror ? `已保存加速地址：${res.mirror}` : '已清空自定义加速地址', 'ok');
   }), { variant: 'ghost' });
   api('/api/apps/settings')
-    .then((s) => { mirrorInput.value = s.mirror || ''; })
+    .then((s) => { mirrorInput.value = s.mirror || ''; pullOrder.value = String(s.mirrorFirst ? 1 : 0); })
     .catch(() => { /* 读不到就用内置加速源 */ });
 
   overlay.appendChild(el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' },
@@ -401,6 +458,7 @@ function openDeploy(app) {
         : note('该应用没有 Web 界面，部署后在管理台查看状态。', 'info'),
       el('details', { class: 'modal-advanced' },
         el('summary', { text: '高级：镜像加速 / 查看生成的 docker-compose.yml' }),
+        field('拉取顺序（加速/绕墙）', pullOrder, '官方能直连就默认「官方优先」最快；官方被 DNS 污染或连不上时切到「镜像站优先」再点保存'),
         field('镜像加速地址（可选）',
           el('div', { class: 'port-row' },
             mirrorInput,

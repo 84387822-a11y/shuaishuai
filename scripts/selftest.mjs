@@ -244,6 +244,18 @@ async function main() {
     return `${r.payload.data.categories.length} 类 / ${r.payload.data.files} 个文件`;
   });
 
+  await check('GET /api/storage/browse（目录选择）', async () => {
+    const roots = await call(base, 'GET', '/api/storage/browse');
+    assert(roots.payload.ok, roots.payload.error || '失败');
+    assert(Array.isArray(roots.payload.data.dirs), '根目录应为数组');
+    const sub = await call(base, 'GET', '/api/storage/browse?path=' + encodeURIComponent(fixture));
+    assert(sub.payload.ok, sub.payload.error || '失败');
+    assert(Array.isArray(sub.payload.data.dirs), '子目录应为数组');
+    const first = sub.payload.data.dirs[0];
+    if (first) assert(typeof first.mtime === 'number' && typeof first.location === 'string', '目录应包含 mtime/location');
+    return `${roots.payload.data.dirs.length} 个根 / ${sub.payload.data.dirs.length} 个子目录`;
+  });
+
   await check('GET /api/update/check（版本检测）', async () => {
     const r = await call(base, 'GET', '/api/update/check');
     assert(r.payload.ok, r.payload.error || '失败');

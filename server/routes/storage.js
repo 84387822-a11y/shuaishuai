@@ -59,21 +59,17 @@ function sysDisks() {
   return disks;
 }
 
-/** smartctl 健康状态与温度。 */
+/** 仅读健康状态与温度：非 root（无 CAP_SYS_RAWIO）读不了 SATA 盘的坏道/详细 SMART，只保留能读到的。 */
 async function enrichSmart(disks) {
   const bin = findBin('smartctl');
   if (!bin) return disks;
-  // 所有盘并发补齐 SMART 信息（原 slice(0,8) 会让第 9 块之后的盘永远拿不到健康/温度）。
-  // 并发执行，速度取决于最慢那块盘，而不是串行累加。
   await Promise.all(disks.map(async (disk) => {
     let r = await run(bin, ['-H', '-A', '-n', 'standby', disk.dev], { timeout: 12000 });
     let out = `${r.stdout || ''}\n${r.stderr || ''}`;
-    // 有些 USB 硬盘盒 / 桥接芯片对 -n standby 不友好，读不到结论时再试一次
     if (!/overall-health|Health Status/i.test(out)) {
       r = await run(bin, ['-H', '-A', disk.dev], { timeout: 12000 });
       out = `${r.stdout || ''}\n${r.stderr || ''}`;
     }
-    // 只认健康结论那一行，避免把 "open device failed" 之类误判成硬盘故障
     const healthLine = /SMART overall-health self-assessment test result:\s*(\S+)/i.exec(out)
       || /SMART Health Status:\s*(\S+)/i.exec(out);
     if (healthLine) {
@@ -168,7 +164,8 @@ async function readableRoots() {
       for (const line of String(r.stdout || '').split('\n').slice(1)) {
         const parts = line.trim().split(/\s+/);
         const mount = parts[parts.length - 1];
-        if (mount && /^\/(vol\d+|home|mnt|media)(\/|$)/.test(mount)) roots.add(mount);
+        // 只收顶层卷挂载（/vol1、/vol2、/home…），排除 Docker overlay 等嵌套挂载
+        if (mount && /^\/(vol\d+|home|mnt|media)$/.test(mount)) roots.add(mount);
       }
     } catch { /* df 不可用则只用授权目录 */ }
   }
@@ -259,7 +256,60 @@ async function occupancy(ctx) {
   };
 }
 
+/** 存储卷的友好名称：/vol1 → 存储空间1，其它原样。 */
+function rootLabel(p) {
+  const m = /^\/vol(\d+)$/.exec(String(p || ''));
+  return m ? '存储空间' + m[1] : String(p || '');
+}
+
+/** 只读目录浏览：供「选择目录」弹窗用。path 为空时返回存储卷根；只列子目录，不读文件。 */
+async function browse(ctx) {
+  const raw = ctx && ctx.query ? String(ctx.query.get('path') || '').trim() : '';
+  const roots = await readableRoots();
+  const statMtime = (p) => { try { return fs.statSync(p).mtimeMs; } catch { return 0; } };
+  const rootOf = (full) => roots.find((r) => full === r || full.startsWith(r + path.sep)) || '';
+
+  if (!raw) {
+    // 只列「系统已授权给本应用」的目录；不再把 /vol1、/vol2 这类存储卷根当条目（未授权、选不了）
+    const granted = [...new Set(allowedRoots())].filter((p) => {
+      try { return fs.statSync(p).isDirectory(); } catch { return false; }
+    });
+    return {
+      path: '',
+      parent: null,
+      roots,
+      dirs: granted.map((p) => ({ name: rootLabel(p), path: p, mtime: statMtime(p), location: rootLabel(p) })),
+    };
+  }
+  const target = await resolveReadableDir(raw);
+  const parent = path.dirname(target);
+  const parentOk = parent !== target && roots.some((r) => parent === r || parent.startsWith(r + path.sep));
+
+  let dirents = [];
+  let denied = false;
+  try {
+    dirents = fs.readdirSync(target, { withFileTypes: true });
+  } catch (e) {
+    if (e && (e.code === 'EACCES' || e.code === 'EPERM')) denied = true;
+    else throw badRequest('读取目录失败：' + (e && e.code ? e.code : '未知错误'));
+  }
+  // 只列真实子目录：隐藏 . 开头、@ 开头的 fnOS 系统目录、lost+found；
+  // 不可读的子目录照常列出——点进去才由 denied 分支给友好提示，绝不因权限把列表滤空。
+  const dirs = [];
+  if (!denied) {
+    for (const d of dirents) {
+      if (dirs.length >= 400) break;
+      if (!d.isDirectory()) continue;
+      if (d.name.startsWith('.') || d.name.startsWith('@') || d.name === 'lost+found') continue;
+      const full = path.join(target, d.name);
+      dirs.push({ name: d.name, path: full, mtime: statMtime(full), location: rootLabel(rootOf(full) || target) });
+    }
+  }
+  return { path: target, parent: parentOk ? parent : null, roots, dirs, denied, truncated: !denied && dirents.length > 400 };
+}
+
 module.exports = [
   ['GET', '/api/storage/overview', overview],
   ['GET', '/api/storage/occupancy', occupancy],
+  ['GET', '/api/storage/browse', browse]
 ];

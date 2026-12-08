@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 硬盘存储：磁盘健康与容量、分区占用。
  * 版式：顶部汇总数字 → 磁盘表 → 分区表（带占用条）。
  */
@@ -107,7 +107,7 @@ function occConic(categories, total) {
 
 async function runOccScan(p, area) {
   if (!p) {
-    area.replaceChildren(note('请先填写要统计的目录路径', 'error'));
+    area.replaceChildren(note('请先点「选择目录」挑选要统计的目录', 'error'));
     return;
   }
   area.replaceChildren(spinner(`正在统计「${p}」…`));
@@ -174,25 +174,110 @@ async function runOccScan(p, area) {
     footer);
 }
 
-function occChartCard() {
-  const pathInput = el('input', {
-    type: 'text',
-    placeholder: '如 /vol2/1000/影音库（/vol* 可直接统计）',
-    spellcheck: 'false',
-    style: {
-      flex: '1', minWidth: '220px', background: 'var(--bg-soft)', border: '1px solid var(--border-strong)',
-      color: 'var(--text)', padding: '9px 12px', borderRadius: '10px', fontFamily: 'var(--mono)', fontSize: '12.5px',
-    },
-  });
-  const area = el('div', {}, note('填目录后点「扫描占用」开始统计。'));
-  const scan = () => runOccScan(String(pathInput.value || '').trim(), area);
-  pathInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') scan(); });
+function fmtMtime(ms) {
+  const n = Number(ms);
+  if (!n) return '—';
+  const d = new Date(n);
+  const p = (x) => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
 
-  return card('目录类型占用图', '选一个已授权目录，按 影音 / 图片 / 音乐 / 文档 / 程序镜像 / 其他 统计空间占用',
+/** 目录选择弹窗：仿文件管理的列表（只读），可点进子目录、可选中。 */
+function openDirPicker(onPick) {
+  document.body.classList.add('modal-open');
+  const overlay = el('div', { class: 'modal-overlay' });
+  const pathText = el('div', { style: { fontFamily: 'var(--mono)', fontSize: '12px', wordBreak: 'break-all', color: 'var(--muted)', margin: '0 0 8px' } });
+  const upBtn = el('button', { class: 'btn btn-ghost', type: 'button', text: '↑ 上一级' });
+  const pickBtn = el('button', { class: 'btn btn-primary', type: 'button', text: '选择当前目录' });
+  const COLS = 'minmax(0,1fr) 150px 110px 70px 60px 64px';
+  const head = el('div', { style: { display: 'grid', gridTemplateColumns: COLS, gap: '8px', padding: '8px 10px', borderBottom: '1px solid var(--border)', color: 'var(--muted)', fontSize: '11.5px' } },
+    el('span', { text: '文件名' }), el('span', { text: '修改时间' }), el('span', { text: '所在位置' }), el('span', { text: '类型' }), el('span', { text: '大小' }), el('span', {}));
+  const body = el('div', { style: { display: 'grid', maxHeight: '48vh', overflow: 'auto' } });
+  let curPath = '';
+
+  function close() { document.body.classList.remove('modal-open'); overlay.remove(); }
+
+  async function load(p) {
+    body.replaceChildren(spinner('读取目录…'));
+    let d;
+    try {
+      d = await api('/api/storage/browse' + (p ? '?path=' + encodeURIComponent(p) : ''));
+    } catch (err) {
+      body.replaceChildren(note('读取失败：' + (err.message || err), 'error'));
+      return;
+    }
+    curPath = d.path || '';
+    pathText.textContent = curPath || '已授权目录：';
+    upBtn.disabled = !d.parent;
+    upBtn.onclick = () => load(d.parent || '');
+    pickBtn.disabled = !curPath;
+    pickBtn.onclick = () => { if (curPath) { onPick(curPath); close(); } };
+
+    if (d.denied) {
+      pickBtn.disabled = true;
+      body.replaceChildren(note('这个目录没有读取权限（可能属于 root 或其他用户），点「↑ 上一级」换个目录', 'warn'));
+      return;
+    }
+
+    const rows = (d.dirs || []).map((x) => {
+      const row = el('div', {
+        style: { display: 'grid', gridTemplateColumns: COLS, gap: '8px', padding: '10px', borderBottom: '1px solid var(--border)', alignItems: 'center', cursor: 'pointer' },
+        onclick: () => { onPick(x.path); close(); },
+      },
+        el('span', { style: { display: 'flex', alignItems: 'center', gap: '8px', minWidth: '0' } },
+          el('span', { text: '📁' }),
+          el('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, text: x.name })),
+        el('span', { style: { fontSize: '12px', color: 'var(--muted)' }, text: fmtMtime(x.mtime) }),
+        el('span', { style: { fontSize: '12px', color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, text: x.location || '—' }),
+        el('span', { style: { fontSize: '12px', color: 'var(--muted)' }, text: '文件夹' }),
+        el('span', { style: { fontSize: '12px', color: 'var(--muted)' }, text: '—' }),
+        el('button', { class: 'btn btn-ghost', type: 'button', text: '选择', style: { padding: '3px 8px', fontSize: '12px' }, onclick: (e) => { e.stopPropagation(); onPick(x.path); close(); } }));
+      return row;
+    });
+
+    const emptyTip = curPath
+      ? '这个目录下没有可读的子目录，可直接点「选择当前目录」'
+      : '还没有已授权的目录。请先到「系统设置 → 应用 → NAS助手 → 可访问的文件」添加要读取的目录';
+    const kids = [rows.length ? el('div', {}, ...rows) : note(emptyTip, 'info')];
+    if (d.truncated) kids.push(note('目录过多，已截断显示', 'warn'));
+    body.replaceChildren(...kids);
+  }
+
+  const modal = el('section', { class: 'modal', style: { width: 'min(920px, 94vw)' } },
+    el('div', { class: 'modal-head' },
+      el('div', { class: 'app-title' },
+        el('h3', { text: '选择目录' }),
+        el('span', { class: 'app-cat', text: '只读：只浏览和统计，不会修改或删除文件' })),
+      el('button', { class: 'icon-btn', type: 'button', text: '✕', onclick: close })),
+    el('div', { class: 'modal-body' },
+      el('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginBottom: '10px' } }, upBtn, pickBtn),
+      pathText,
+      note('需要手动在「系统设置 → 应用 → NAS助手 → 可访问的文件」添加要读取的目录，添加后这里才会出现、可点选。', 'warn'),
+      el('div', { style: { border: '1px solid var(--border)', borderRadius: '10px', overflow: 'hidden', marginTop: '10px' } }, head, body)),
+    el('div', { class: 'modal-foot' },
+      el('span', { style: { flex: '1' } }),
+      button('取消', close, { variant: 'ghost' })));
+
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+  load('');
+}
+
+function occChartCard() {
+  let selected = '';
+  const pathLabel = el('span', { style: { fontFamily: 'var(--mono)', fontSize: '12px', color: 'var(--muted)' }, text: '未选择目录' });
+  const area = el('div', {}, note('点「选择目录」挑一个存储卷或子目录，然后点「扫描占用」。'));
+  const pickBtn = button('选择目录', () => openDirPicker((p) => {
+    selected = p;
+    pathLabel.textContent = p;
+    runOccScan(p, area);
+  }), { variant: 'primary' });
+  const scanBtn = button('扫描占用', () => runOccScan(selected, area), { variant: 'ghost' });
+
+  return card('目录类型占用图', '只读统计：选择一个存储卷或子目录，按 影音 / 图片 / 音乐 / 文档 / 程序镜像 / 其他 查看空间构成',
     el('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', marginTop: '13px' } },
-      pathInput,
-      button('扫描占用', scan),
-      button('刷新', scan)),
-    el('div', { style: { marginTop: '7px', fontSize: '11.5px', color: 'var(--muted)' }, text: '可直接统计 /vol* 存储卷（只读）；其他目录需先在设置里授权。' }),
+      pickBtn, scanBtn, pathLabel),
+    el('div', { style: { marginTop: '7px', fontSize: '11.5px', color: 'var(--muted)' }, text: '只读：只统计目录内容，不修改、不删除任何文件。' }),
     area);
 }

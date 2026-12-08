@@ -1,6 +1,6 @@
 # AGENTS.md —— 给 AI 助手的项目规则（OpenCode 自动读取）
 
-**NAS助手**（`shuaishuai-nas`）：面向飞牛 fnOS 的本地 Web 工具箱。后端 Node.js 内置模块，前端原生 ES Module，**零第三方依赖、无框架、无构建**。当前版本 **1.1.0**，仓库 `github.com/84387822-a11y/shuaishuai-nas`。
+**NAS助手**（`shuaishuai-nas`）：面向飞牛 fnOS 的本地 Web 工具箱。后端 Node.js 内置模块，前端原生 ES Module，**零第三方依赖、无框架、无构建**。当前版本 **1.1.1**，仓库 `github.com/84387822-a11y/shuaishuai-nas`。
 
 参考全文：`docs/HANDOFF.md`（项目全貌）、`docs/OPENCODE.md`（接入）、`docs/TASKS.md`（协作分工）。
 
@@ -50,7 +50,7 @@ npm run release -- --bump patch --changelog "本次改动说明"
 
 1. **部署必须走「后台任务 + 前端轮询」**：不允许用一次性长请求（拉大镜像必然超时）。
    - 接口：`POST /api/apps/deploy` 立即返回 `jobId`，`GET /api/apps/deploy/status?job=<id>` 返回阶段/已用时/尝试记录。
-2. **镜像源顺序固定为：自定义加速地址 → 内置镜像站 → 官方**。禁止把官方源排第一（国内常「能连上但拉不动」）。
+2. **镜像源顺序：官方直连 → 之前实测可用的镜像站 → 其余镜像站**。官方失败才回镜像站兜底；近 10 分钟失败过的站跳过；自定义加速需按仓库类型匹配（ghcr / Docker Hub 不混用，避免把 ghcr 加速填到 docker hub 应用上）。
    - 禁止在目录里写死某个镜像站前缀；一律写官方镜像名，由拉取逻辑自动加前缀。
 3. **每个预置应用必须满足**：
    - 镜像为官方地址，且镜像/标签真实存在；
@@ -61,4 +61,11 @@ npm run release -- --bump patch --changelog "本次改动说明"
    还要 `docker inspect` 确认 `running` 且未在重启循环；异常时把 `docker logs --tail` 一并返回。
 5. **失败必须可行动**：给出每个镜像源的尝试记录 + 具体原因 + 「重试部署」按钮 + 手动导入命令（`docker pull <镜像>`）。
 6. **部署前预检**：Docker 可用性、**所有声明的宿主端口**是否被占用（给出建议端口）、磁盘剩余空间。
-7. 新增应用时必须同步：镜像存在性验证、端口冲突检查、必填项检查，并跑 `node scripts/check-all.mjs` 与 `npm test`。
+7. **新增应用准入标准（以后每加一个都照此）**：
+   - 镜像为官方地址且真实存在（docker.io / ghcr.io，tag 可解析）；GHCR 应用标「仅 x86」并在 ARM 禁用；
+   - **官方直连优先**：能直连官方的环境（手动 docker compose 能装都行）直接秒装，别让失效镜像站拖死；
+   - 端口默认不与 fnOS 冲突（80/443/53 特别小心）；部署前探测 docker 可用、所有声明端口占用（自动给建议端口）、磁盘空间；
+   - 必填参数 required 前后端校验；**不预填/不自动生成密码**，留空用户自己设（可随机生成按钮，需用户主动点）；
+   - 装完必给「登录提示」（默认账号密码 / 首次注册 / 无需登录）；部署面板显示 阶段 / 已用时 / 镜像源尝试记录 / 失败原因 / 打开按钮；
+   - 只读统计走 resolveUserPath 沙箱；`/vol*` 存储卷免授权只读；目录选择只读；
+   - 新增必须跑 `node scripts/check-all.mjs` 与 `node scripts/selftest.mjs` 全绿才打包。

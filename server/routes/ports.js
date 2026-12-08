@@ -162,6 +162,34 @@ async function withWindowsNames(items) {
   return items.map((it) => (it.pid && map.get(it.pid) ? { ...it, process: map.get(it.pid) } : it));
 }
 
+/**
+ * 非 root 可读的「当前活动连接」：跑 ss -tun（established），按本地端口收集连接明细。
+ * 只读连接表，不需要 root：能看到每个端口当前有哪些连接、对端地址（谁在连）；
+ * 但看不到进程名/系统用户（那是进程归属，需要 root）。
+ */
+async function activeConnectionsByPort() {
+  const bin = findBin('ss');
+  if (!bin) return {};
+  const r = await run(bin, ['-tun'], { timeout: 10000 });
+  if (r.code !== 0) return {};
+  const map = new Map(); // 本地端口 -> [{ peer, state, proto }]
+  for (const line of String(r.stdout || '').split('\n').slice(1)) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length < 6) continue;
+    const proto = parts[0];
+    const st = parts[1]; // tcp 的 State；udp 无真正状态
+    if (!proto.startsWith('udp') && st !== 'ESTAB') continue;
+    const { port } = splitHostPort(parts[4]);      // 本地地址
+    const peerSplit = splitHostPort(parts[5]);     // 对端地址
+    if (!Number.isFinite(port)) continue;
+    const peer = peerSplit.addr + (Number.isFinite(peerSplit.port) ? ':' + peerSplit.port : '');
+    const list = map.get(port) || [];
+    list.push({ peer: peer || '—', state: proto.startsWith('udp') ? 'UDP' : st, proto });
+    map.set(port, list);
+  }
+  return Object.fromEntries(map);
+}
+
 async function overview() {
   const scan = (await viaSs()) || (await viaNetstat());
   if (!scan) {
@@ -177,8 +205,12 @@ async function overview() {
   let items = await withUsers(scan.items);
   items = await withWindowsNames(items);
 
+  // 活动连接：哪些端口正在被连（非 root 只读连接表，看不到进程归属）
+  const active = await activeConnectionsByPort();
+
   items = items.map((it) => {
     const label = HIGH_RISK_PORTS[it.port] || '';
+    const conns = Array.isArray(active[it.port]) ? active[it.port] : [];
     return {
       ...it,
       exposeLevel: exposeLevel(it.addr),
@@ -186,6 +218,9 @@ async function overview() {
       guessName: guessName(it.port),
       risky: Boolean(label),
       riskLabel: label,
+      // 正在通讯：当前连接条数 + 明细（对端地址，谁在连）
+      active: conns.length,
+      connections: conns.slice(0, 20),
     };
   });
 
@@ -204,6 +239,9 @@ async function overview() {
       exposed: items.filter((i) => i.exposed).length,
       lan: items.filter((i) => i.exposeLevel === 'lan').length,
       local: items.filter((i) => i.exposeLevel === 'local').length,
+      // 正在通讯：有活动连接的端口数 + 总连接条数
+      activePorts: items.filter((i) => i.active > 0).length,
+      activeTotal: items.reduce((s, i) => s + i.active, 0),
       risky,
     },
   };

@@ -5,6 +5,40 @@
 
 import { action, api, badge, button, card, el, input, note, segmented, spinner, stats, table } from '../ui.js';
 
+/** 弹窗：某个端口当前正在通讯的连接明细（对端地址 / 状态）。 */
+function openConns(row) {
+  document.body.classList.add('modal-open');
+  const overlay = el('div', { class: 'modal-overlay' });
+  const conns = row.connections || [];
+  function close() { document.body.classList.remove('modal-open'); overlay.remove(); }
+
+  const list = conns.length
+    ? el('div', {}, ...conns.map((c) => el('div', {
+        style: { display: 'flex', alignItems: 'center', gap: '10px', padding: '9px 12px', borderBottom: '1px solid var(--border)', fontSize: '12.5px' },
+      },
+        badge(String(c.state || 'ESTAB'), c.state === 'ESTAB' ? 'warn' : 'default'),
+        el('span', { class: 'mono', style: { flex: '1', minWidth: '0', wordBreak: 'break-all' }, text: '来自 ' + (c.peer || '—') }))))
+    : note('当前没有活动连接', 'info');
+
+  const modal = el('section', { class: 'modal', style: { width: 'min(560px, 94vw)' } },
+    el('div', { class: 'modal-head' },
+      el('div', { class: 'app-title' },
+        el('h3', { text: `正在通讯 · 端口 ${row.port}` }),
+        el('span', { class: 'app-cat', text: (row.process || row.guessName || '未知服务') + ' · ' + (row.addr || '') })),
+      el('button', { class: 'icon-btn', text: '✕', title: '关闭', onclick: close })),
+    el('div', { class: 'modal-body' },
+      el('div', { class: 'clean-list-title', text: `当前 ${conns.length} 条连接（对端地址）` }),
+      list,
+      note('连接来源 IP 可见；「哪个系统用户 / 进程」需要 root 读取进程归属，非 root 看不到。', 'info')),
+    el('div', { class: 'modal-foot' },
+      el('span', { style: { flex: '1' } }),
+      button('关闭', close, { variant: 'ghost' })));
+
+  overlay.appendChild(modal);
+  document.body.appendChild(overlay);
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) close(); });
+}
+
 export async function render(root) {
   let data = null;
   let filter = 'all';
@@ -73,6 +107,7 @@ export async function render(root) {
         { label: '对外暴露', value: String(s.exposed || 0), sub: '0.0.0.0 / :: / 公网 IP' },
         { label: '仅内网', value: String(s.lan || 0), sub: '绑定内网 IP 或网卡' },
         { label: '仅本机', value: String(s.local || 0), sub: '127.0.0.1 / ::1' },
+        { label: '通讯中', value: String(s.activePorts ?? 0), sub: (s.activeTotal || 0) + ' 条连接 · 点端口可看来源 IP' },
         { label: '高风险', value: String((s.risky || []).length), sub: '数据库/明文等' },
       ]),
       card('端口列表', `共 ${rows.length} 条`,
@@ -91,6 +126,9 @@ export async function render(root) {
             },
             { label: 'PID', render: (r) => el('span', { class: 'mono', text: r.pid ? String(r.pid) : '—' }), width: '80px' },
             { label: '用户', render: (r) => el('span', { class: 'mono', text: r.user || '—' }), width: '90px' },
+            { label: '在通讯', render: (r) => (r.active > 0
+              ? el('button', { class: 'btn btn-ghost', type: 'button', text: `连接 ${r.active} · 查看`, style: { padding: '3px 8px', fontSize: '12px' }, onclick: () => openConns(r) })
+              : badge('—', 'default')), width: '120px' },
             { label: '暴露', render: (r) => riskCell(r), width: '150px' },
           ],
           rows,
