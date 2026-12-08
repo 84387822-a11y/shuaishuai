@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 硬盘存储：磁盘健康与容量、分区占用。
  * 版式：顶部汇总数字 → 磁盘表 → 分区表（带占用条）。
  */
@@ -131,7 +131,7 @@ async function runOccScan(p, area) {
     cats.map((c) => {
       const pct = total ? Math.round((c.size / total) * 100) : 0;
       const color = OCC_COLORS[c.key] || '#7787a3';
-      return el('div', { style: { display: 'grid', gridTemplateColumns: '150px minmax(0,1fr) 88px 52px', gap: '10px', alignItems: 'center' } },
+      return el('div', { class: 'occ-row' },
         el('div', {
           style: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
           text: `${OCC_ICONS[c.key] || '📁'} ${c.label}`,
@@ -142,6 +142,7 @@ async function runOccScan(p, area) {
     }));
 
   const donut = el('div', {
+    class: 'occ-donut',
     style: {
       position: 'relative', width: '200px', height: '200px', borderRadius: '50%',
       background: `conic-gradient(${occConic(cats, total)})`, margin: '0 auto', flex: 'none',
@@ -170,7 +171,7 @@ async function runOccScan(p, area) {
   });
 
   area.replaceChildren(
-    el('div', { style: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 220px', gap: '20px', marginTop: '16px', alignItems: 'start' } }, left, right),
+    el('div', { class: 'occ-layout' }, left, right),
     footer);
 }
 
