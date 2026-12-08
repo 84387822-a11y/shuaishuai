@@ -2727,3 +2727,12 @@ body { background: var(--bg); color: var(--text); }
 .nav-icon { opacity: .72; }
 .nav-item.active .nav-icon { opacity: 1; color: var(--accent); }
 .nav-tag { display: none !important; }
+
+/* ===== 目录类型占用图：宽屏两列，窄屏（手机）单列，避免图例与环形重叠 ===== */
+.occ-layout { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 20px; margin-top: 16px; align-items: start; }
+.occ-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 88px 52px; gap: 10px; align-items: center; }
+@media (max-width: 620px) {
+  .occ-layout { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+  .occ-row { grid-template-columns: 92px minmax(0, 1fr) 70px 40px; gap: 8px; }
+  .occ-donut { width: 168px !important; height: 168px !important; }
+}
